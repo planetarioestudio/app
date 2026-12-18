@@ -633,10 +633,7 @@ export function PublicAnamnese({
         imageUseAccepted,
       );
       setSubmission(
-        await getRecord<AnamneseSubmission>(
-          "anamneseSubmissions",
-          request.id,
-        ),
+        await getRecord<AnamneseSubmission>("anamneseSubmissions", request.id),
       );
     } catch (err) {
       setError(errorMessage(err));
