@@ -37,6 +37,27 @@ export type Session = RecordBase & {
   realizedValueCents: number;
   notes: string;
 };
+export type AvailabilitySlot = RecordBase & {
+  startAt: string;
+  endAt: string;
+  startAtMs: number;
+  endAtMs: number;
+  capacity: number;
+  reservedCount: number;
+  active: boolean;
+  label: string;
+  lastBookingId: string;
+};
+export type PublicBooking = RecordBase & {
+  slotId: string;
+  startAt: string;
+  endAt: string;
+  customerName: string;
+  phone: string;
+  email: string;
+  notes: string;
+  status: "pendente" | "confirmado" | "recusado" | "cancelado";
+};
 export type Quote = RecordBase & {
   projectId: string;
   version: number;
@@ -101,11 +122,6 @@ export type StockMovement = RecordBase & {
   occurredAt: string;
   note: string;
   operationId: string;
-};
-export type PendingAccount = RecordBase & {
-  uid: string;
-  verifiedGoogleEmail: string;
-  requestedAt?: unknown;
 };
 export type ClientAccess = RecordBase & {
   clientId: string;
@@ -193,13 +209,14 @@ export type AdminData = {
   clients: Client[];
   projects: Project[];
   sessions: Session[];
+  availabilitySlots: AvailabilitySlot[];
+  publicBookings: PublicBooking[];
   quotes: Quote[];
   payments: Payment[];
   expenses: Expense[];
   products: Product[];
   stockLots: StockLot[];
   stockMovements: StockMovement[];
-  pendingAccounts: PendingAccount[];
   clientAccess: ClientAccess[];
   formTemplates: FormTemplate[];
   anamneseRequests: AnamneseRequest[];

@@ -6,6 +6,8 @@ const names = [
   "clients",
   "projects",
   "sessions",
+  "availabilitySlots",
+  "publicBookings",
   "quotes",
   "payments",
   "expenses",
@@ -38,12 +40,17 @@ const backup = JSON.parse(await readFile(file, "utf8"));
 if (
   backup.format !== "planetario-backup-v1" ||
   !backup.collections ||
-  !names.every((name) => Array.isArray(backup.collections[name]))
+  !names.every((name) =>
+    ["availabilitySlots", "publicBookings"].includes(name)
+      ? backup.collections[name] === undefined ||
+        Array.isArray(backup.collections[name])
+      : Array.isArray(backup.collections[name]),
+  )
 ) {
   throw new Error("Arquivo de backup incompatível.");
 }
 const counts = Object.fromEntries(
-  names.map((name) => [name, backup.collections[name].length]),
+  names.map((name) => [name, (backup.collections[name] || []).length]),
 );
 console.log({
   arquivo: file,
@@ -104,7 +111,7 @@ function revive(value) {
   return value;
 }
 const records = names.flatMap((name) =>
-  backup.collections[name].map((record) => ({ name, record })),
+  (backup.collections[name] || []).map((record) => ({ name, record })),
 );
 for (const { name, record } of records) {
   if (

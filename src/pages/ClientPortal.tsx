@@ -3,7 +3,6 @@ import type { User } from "firebase/auth";
 import { Badge, Button, Empty, Field, Section } from "../components";
 import { getRecord } from "../lib/data";
 import {
-  createInitialRequest,
   portalProjectTotals,
   registerClient,
   updatePortalContact,
@@ -47,11 +46,14 @@ export function RegistrationPage({
   }
   return (
     <div className="client-form">
-      <span className="eyebrow">ÁREA DO CLIENTE</span>
-      <h1>Faça seu cadastro</h1>
+      <span className="eyebrow">
+        {returnTo ? "ETAPA 1 DE 2" : "ÁREA DO CLIENTE"}
+      </span>
+      <h1>Complete seu cadastro</h1>
       <p>
-        Confirme seus dados para acompanhar seus projetos e preencher sua
-        anamnese.
+        Não encontramos um cadastro com o e-mail da sua conta Google. Confirme
+        seus dados para criar seu perfil
+        {returnTo ? " e seguir para a anamnese." : "."}
       </p>
       <form onSubmit={submit} className="form-grid">
         <Field label="Nome completo *">
@@ -107,7 +109,11 @@ export function RegistrationPage({
         )}
         <div className="form-actions">
           <Button type="submit" disabled={busy}>
-            {busy ? "Cadastrando…" : "Cadastrar-se"}
+            {busy
+              ? "Salvando…"
+              : returnTo
+                ? "Continuar para a anamnese"
+                : "Criar cadastro"}
           </Button>
         </div>
       </form>
@@ -170,18 +176,6 @@ export function ClientPortalPage({
       cancelled = true;
     };
   }, [requests]);
-  async function startInitial() {
-    setBusy(true);
-    setError("");
-    try {
-      const id = await createInitialRequest(user, access.clientId);
-      location.hash = `#/anamnese/${id}`;
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }
   async function saveContact(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
@@ -251,11 +245,7 @@ export function ClientPortalPage({
                   com sua conta Google.
                 </p>
                 <Button
-                  onClick={() =>
-                    initialPending
-                      ? (location.hash = `#/anamnese/${initialPending.id}`)
-                      : startInitial()
-                  }
+                  onClick={() => (location.hash = "#/anamnese")}
                   disabled={busy}
                 >
                   {busy ? "Abrindo…" : "Preencher anamnese"}

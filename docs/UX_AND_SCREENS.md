@@ -2,7 +2,7 @@
 
 ## 1. Navegação compacta
 
-Menu lateral recolhível da área privada: **Visão geral, Agenda, Clientes, Projetos, Anamneses, Orçamentos, Financeiro, Estoque**. **Configurações** fica no rodapé. Equipe e relatórios avançados não aparecem no MVP. Precificação é parte do orçamento, e notas de pós-atendimento ficam dentro do projeto. A área do cliente tem navegação própria e mínima, sem menu administrativo.
+Menu lateral recolhível da área privada: **Visão geral, Agenda, Clientes, Projetos, Anamnese, Orçamentos, Financeiro, Estoque**. **Configurações** fica no rodapé. A aba Anamnese configura somente perguntas, termos e o link público. Dados recebidos e revisões ficam no perfil do cliente. A área do cliente tem navegação própria e mínima, sem menu administrativo.
 
 GitHub Pages servirá uma SPA estática. Usar rotas com `#` para a navegação interna, evitando 404 ao atualizar a página: `/#/agenda`, `/#/clientes/ID`. O login pode preservar a rota desejada e retornar a ela após autenticação. A URL não deve conter nome, telefone ou informação de saúde.
 
@@ -10,30 +10,29 @@ GitHub Pages servirá uma SPA estática. Usar rotas com `#` para a navegação i
 
 | Rota | Conteúdo | Fase |
 |---|---|---|
-| `/#/login` | Login Google e estado de acesso (proprietário, cliente vinculado, pendente) | 1 |
+| `/#/login` | Login Google; e-mail administrativo entra no painel e os demais seguem como cliente | 1 |
 | `/#/` | Próximas sessões, projetos abertos, orçamentos pendentes e caixa simples | 2–3 |
 | `/#/agenda` | Calendário mês/semana, lista diária móvel, criação e edição de sessão | 2 |
 | `/#/clientes` | Busca, lista, novo cliente | 2 |
-| `/#/clientes/:id` | Contato, projetos e histórico | 2 |
-| `/#/projetos` | Lista com filtro de estado e ação “Novo projeto” | 2 |
+| `/#/clientes/:id` | Dados, acesso, financeiro, próximas sessões, projetos e anamnese | 2–3 |
+| `/#/projetos` | Dashboard global, lista com filtro de estado e ação “Novo projeto” | 2 |
 | `/#/projetos/:id` | Resumo, sessões, anamnese, orçamento, pagamentos, notas e arquivos na fase 5 | 2–5 |
-| `/#/anamneses` | Fila privada: pendentes, respondidas, revisadas e ações de vínculo | 3 |
-| `/#/clientes/:id/anamneses` | Histórico, nova solicitação, revisão e cópia imprimível | 3 |
-| `/#/anamnese/:requestId` | Entrada do cliente: login Google, perguntas, termos, aceite e recibo | 3 |
-| `/#/acesso-pendente` | Confirmação de solicitação de vínculo e instruções para contatar o estúdio | 1–3 |
+| `/#/anamneses` | Configuração privada de perguntas, termos e link público | 3 |
+| `/#/clientes/:id/anamneses` | Histórico vinculado ao cliente, revisão e cópia imprimível | 3 |
+| `/#/anamnese` | Link único: login, identificação ou cadastro, perguntas, termos, aceite e recibo | 3 |
 | `/#/orcamentos` | Rascunhos, enviados, aprovados/recusados | 4 |
 | `/#/orcamentos/:id` | Editor, simulação, versões e baixar PDF | 4 |
 | `/#/financeiro` | Pagamentos, despesas, resumo e exportação CSV | 4 |
 | `/#/estoque` | Produtos, lotes/validade, entradas, consumo por sessão e alertas | 4 |
 | `/#/configuracoes` | Dados do estúdio, horários, tema e exportação/restauração | 1–5 |
 
-A rota `/#/anamnese/:requestId` é **publicamente alcançável**, mas só revela conteúdo e aceita respostas após login Google e autorização nas regras Firestore. Não há rota pública de orçamento nem upload externo. O endereço pode ser enviado manualmente pelo proprietário.
+A rota `/#/anamnese` é **publicamente alcançável**, mas só revela conteúdo e aceita respostas após login Google e autorização nas regras Firestore. O link não identifica um cliente na URL. Depois do login, o e-mail verificado localiza um cadastro único ou inicia o cadastro antes da ficha.
 
 ## 3. Fluxos essenciais
 
 1. Cliente → novo projeto → sessão: formulários curtos e contexto mantido; o perfil do cliente lista tudo.
 2. Projeto → precificar → orçamento → baixar PDF: proposta usa os dados já cadastrados e mantém versões.
-3. Proprietário envia a entrada `/#/login` → cliente entra com Google → proprietário aprova o vínculo ao cadastro → cria pedido e envia `/#/anamnese/:requestId` → cliente revisa perguntas/termos → “Concordo e assino” → recibo. No app privado, o proprietário vê a ficha no cadastro do cliente e revisa antes da sessão.
+3. Proprietário envia `/#/anamnese` → cliente entra com Google → sistema localiza um cadastro único pelo e-mail ou cria um novo perfil → abre a anamnese como etapa 2 → cliente revisa perguntas/termos → “Concordo e assino” → recibo. No app privado, o proprietário vê e revisa a ficha no cadastro do cliente.
 4. Projeto → registrar sinal → agendar/concluir sessão → registrar restante: valor pago e saldo ficam visíveis no mesmo lugar.
 5. Agenda → abrir sessão → atualizar status/horário → voltar à agenda: histórico de mudanças permanece acessível.
 6. Sessão concluída → registrar produtos e lotes consumidos → saldo e custo da sessão atualizam juntos; painel alerta estoque baixo ou lote próximo ao vencimento.

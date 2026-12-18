@@ -115,7 +115,7 @@ export function printDocument(title: string, html: string) {
   if (!w) throw new Error("Permita a janela de impressão no navegador.");
   w.opener = null;
   w.document.write(
-    `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>body{font:15px Arial,sans-serif;max-width:750px;margin:48px auto;color:#222}h1{color:#3c5558}p{line-height:1.5}hr{border:0;border-top:1px solid #bbb;margin:24px 0}@media print{body{margin:15mm}}</style></head><body>${html}</body></html>`,
+    `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>body{font:15px Arial,sans-serif;max-width:750px;margin:48px auto;color:#191615}h1{color:#3c5558}p{line-height:1.5}hr{border:0;border-top:1px solid #586e5f;margin:24px 0}@media print{body{margin:15mm}}</style></head><body>${html}</body></html>`,
   );
   w.document.close();
   w.focus();

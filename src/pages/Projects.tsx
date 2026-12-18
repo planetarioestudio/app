@@ -45,6 +45,16 @@ export function ProjectsPage({ data }: { data: AdminData }) {
   const shown = data.projects
     .filter((p) => filter === "todos" || p.status === filter)
     .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+  const totalValue = data.projects.reduce(
+    (sum, project) => sum + project.priceCents,
+    0,
+  );
+  const activeCount = data.projects.filter((project) =>
+    ["agendado", "em andamento"].includes(project.status),
+  ).length;
+  const completedCount = data.projects.filter(
+    (project) => project.status === "concluído",
+  ).length;
   async function save(e: FormEvent) {
     e.preventDefault();
     if (!data.clients.some((c) => c.id === draft.clientId)) {
@@ -77,9 +87,27 @@ export function ProjectsPage({ data }: { data: AdminData }) {
       <PageTitle
         eyebrow="CRIAÇÃO"
         title="Projetos"
-        subtitle="Da primeira ideia ao atendimento concluído."
+        subtitle="Visão geral de todos os projetos; cada um também fica dentro do respectivo cliente."
         action={<Button onClick={() => setForm(true)}>Novo projeto</Button>}
       />
+      <div className="stats-grid compact">
+        <div className="stat-card">
+          <span>Total de projetos</span>
+          <strong>{data.projects.length}</strong>
+        </div>
+        <div className="stat-card">
+          <span>Em atendimento</span>
+          <strong>{activeCount}</strong>
+        </div>
+        <div className="stat-card">
+          <span>Concluídos</span>
+          <strong>{completedCount}</strong>
+        </div>
+        <div className="stat-card">
+          <span>Valor combinado</span>
+          <strong>{brl(totalValue)}</strong>
+        </div>
+      </div>
       {form && (
         <Section title="Novo projeto">
           <form className="form-grid" onSubmit={save}>
@@ -384,7 +412,7 @@ export function ProjectDetail({
             <a href="#/orcamentos">Criar orçamento →</a>
             <a href="#/financeiro">Registrar pagamento →</a>
             <a href={`#/clientes/${project.clientId}/anamneses`}>
-              Solicitar anamnese →
+              Ver anamnese do cliente →
             </a>
           </div>
         </Section>

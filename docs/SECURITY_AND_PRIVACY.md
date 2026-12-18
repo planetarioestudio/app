@@ -2,27 +2,27 @@
 
 ## 1. Duas áreas, uma base privada
 
-O GitHub Pages publica HTML/CSS/JS para todos. O [lista-queeridas](https://github.com/MaximusGugu/lista-queeridas/blob/main/firestore.rules) inspira a separação entre **área privada de administração** e **entrada pública de formulário**. O Planetário usa regras próprias: o formulário é alcançável por URL, mas **não é anônimo**. Cliente precisa entrar com Google e ter o UID vinculado ao cadastro do estúdio. Firebase Authentication identifica a conta; [Firestore Security Rules](https://firebase.google.com/docs/firestore/security/overview) autorizam cada leitura/gravação. Esconder menus não protege dados.
+O GitHub Pages publica HTML/CSS/JS para todos. O [lista-queeridas](https://github.com/MaximusGugu/lista-queeridas/blob/main/firestore.rules) inspira a separação entre **área privada de administração** e **entrada pública de formulário**. O Planetário usa regras próprias: o formulário é alcançável por URL, mas **não é anônimo**. Cliente precisa entrar com Google e obter um vínculo autorizado ao próprio cadastro, por índice único do e-mail verificado ou autocadastro. Firebase Authentication identifica a conta; [Firestore Security Rules](https://firebase.google.com/docs/firestore/security/overview) autorizam cada leitura/gravação. Esconder menus não protege dados.
 
 | Ação | Proprietário Google autorizado | Cliente Google vinculado | Pendente/outro UID/visitante |
 |---|---|---|---|
 | Clientes, projetos, agenda, financeiro e estoque | Ler/gravar | Negado | Negado |
-| Pendências de vínculo | Listar, aprovar e revogar | Criar/ler apenas a própria solicitação | Visitante negado |
-| Solicitação/modelo de anamnese | Criar e revisar | Ler somente solicitação atribuída e modelo publicado | Negado |
+| Cadastro e vínculo | Ler todos os clientes | Reivindicar índice único do próprio e-mail Google ou criar o próprio perfil | Visitante negado |
+| Solicitação/modelo de anamnese | Configurar e revisar | Criar/ler somente solicitação inicial própria e modelo publicado | Negado |
 | Respostas e aceite | Ler; não sobrescrever submissão assinada | Criar uma vez para a própria solicitação; ler própria cópia | Negado |
 | Fotos/arquivos da fase 5 | Ler/gravar | Negado por padrão | Negado |
 
 ## 2. Vínculo Google → cliente
 
-Login usa provedor Google via [Firebase Auth](https://firebase.google.com/docs/auth/web/google-signin). Verificar `email_verified`, provedor Google e UID. A primeira entrada de um cliente cria apenas `pendingAccounts/{uid}` com email da credencial, sem acesso a clientes ou saúde. O proprietário confere com a pessoa qual conta usar e cria `clientAccess/{uid}` apontando ao **`clientId` existente**, além de email verificado e estado ativo. Só o proprietário pode criar, alterar ou revogar o vínculo. Não vincular automaticamente por nome, email digitado ou posse do link. Mudança de conta Google exige novo vínculo; revogação corta futuras leituras.
+Login usa provedor Google via [Firebase Auth](https://firebase.google.com/docs/auth/web/google-signin). Verificar `email_verified`, provedor Google e UID. `planetariomkt@gmail.com` é a única conta administrativa; todas as demais são clientes. Um índice hash de e-mail permite localizar automaticamente um cadastro único. Sem correspondência, a pessoa cria o próprio perfil. Não vincular por nome, e-mail digitado no formulário ou posse do link.
 
 Configurar domínio GitHub Pages no Auth e OAuth próprio do Planetário Estúdio; não reutilizar o client ID do outro app. Proteger conta do proprietário e console Google com MFA. Configuração web Firebase pode ser pública; credenciais de serviço, tokens de sessão e dados de clientes não entram no Git ou build.
 
 ## 3. Regras Firestore e integridade
 
-- Começar com **deny all**. O bootstrap de `settings/owner` exige a conta Google verificada `planetariomkt@gmail.com`; após isso, a regra administrativa exige o UID exato armazenado. Não usar `request.auth != null` como autorização geral.
-- Cliente só pode criar `pendingAccounts/{seuUid}` com UID/email igual ao token Google verificado, sem campos extras. Não pode escrever `clientAccess`, `clients`, projetos ou modelos.
-- Solicitação `anamneseRequests/{id}` é criada pelo proprietário com `assignedUid`, `clientId`, projeto e versão do formulário. Cliente só faz `get` dessa solicitação quando `clientAccess/{uid}` ativo aponta ao mesmo `clientId` e `assignedUid == uid`. Link/ID sozinho não autoriza. Pedido vencido ou revogado bloqueia envio.
+- Começar com **deny all**. A regra administrativa exige diretamente a conta Google verificada `planetariomkt@gmail.com`; qualquer outro e-mail recebe apenas as permissões limitadas de cliente. Não usar `request.auth != null` como autorização geral.
+- Cliente só pode reivindicar um índice correspondente ao próprio e-mail Google verificado ou criar o próprio cadastro com campos estritamente validados. A criação de `clientAccess` precisa ocorrer na mesma operação autorizada; projetos e modelos continuam bloqueados.
+- A solicitação inicial `anamneseRequests/initial_{uid}` é criada pelo próprio cliente somente depois do vínculo ativo e usa exclusivamente o modelo indicado em `portalSettings`. Cliente só faz `get` quando `clientAccess/{uid}` aponta ao mesmo `clientId` e `assignedUid == uid`. Link sozinho não autoriza.
 - Submissão `anamneseSubmissions/{requestId}` aceita **create somente uma vez**, pelo UID vinculado, com `clientId`, `projectId`, versão e pedido coerentes. Regras limitam chaves/tipos/tamanho e exigem `signedAt == request.time`; `update`/`delete` do cliente são negados. O proprietário registra revisão em documento separado, sem editar a resposta assinada.
 - A ação final exige login Google recente. O app solicita reautenticação antes de “Concordo e assino”; regras devem conferir `auth_time` recente, com teste no emulador. O token do usuário é validado pelo Firebase nas regras, e o horário de assinatura vem do servidor. Sessão velha ou rede indisponível impedem confirmar.
 - Templates publicados são versionados e imutáveis; a submissão referencia o template exato e guarda escolhas separadas. Regras conferem que versão e pedido coincidem. A cópia combina submissão e texto desse template. Não armazenar senha, token OAuth ou foto de documento de identidade como substituto de validação jurídica.
@@ -41,4 +41,4 @@ Backup JSON de saúde deve ser separado ou claramente identificado, guardado pel
 
 ## 6. Testes mínimos para lançamento
 
-No Emulator Suite: proprietário lê e revisa; cliente A só acessa pedido/submissão próprios; cliente B, conta pendente, conta não Google, visitante e vínculo revogado são negados. Testar dupla submissão, template trocado, `clientId` forjado, texto alterado, timestamp falso, sessão antiga, pedido expirado e perda de conexão. Em E2E móvel, confirmar login, vínculo pendente, formulário, aceite e cópia. Validar que o artefato GitHub Pages e logs não contêm saúde ou credenciais.
+No Emulator Suite: proprietário lê e revisa; cliente A só acessa cadastro público, portal, pedido e submissão próprios; cliente B, conta não Google e visitante são negados. Testar autocadastro com diferentes e-mails, dupla submissão, template trocado, `clientId` forjado, texto alterado, timestamp falso, sessão antiga e perda de conexão. Em E2E móvel, confirmar login, cadastro, formulário, aceite e cópia. Validar que o artefato GitHub Pages e logs não contêm saúde ou credenciais.

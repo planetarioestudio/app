@@ -12,10 +12,13 @@ import {
   getDoc,
   getDocs,
   collection,
+  query,
   setDoc,
   serverTimestamp,
   Timestamp,
+  updateDoc,
   writeBatch,
+  where,
 } from "firebase/firestore";
 import { recordStock } from "../src/lib/data";
 
@@ -48,7 +51,7 @@ afterAll(async () => {
 });
 
 describe("isolamento do estúdio e anamnese", () => {
-  it("autoriza bootstrap só da conta proprietária Google", async () => {
+  it("reserva a administração ao e-mail proprietário Google", async () => {
     const owner = env.authenticatedContext("owner-uid", ownerToken).firestore();
     const outsider = env
       .authenticatedContext("other-uid", clientToken("outro@gmail.com"))
@@ -60,6 +63,7 @@ describe("isolamento do estúdio e anamnese", () => {
         createdAt: serverTimestamp(),
       }),
     );
+    await assertSucceeds(setDoc(doc(owner, "clients", "a"), { name: "Teste" }));
     await assertSucceeds(
       setDoc(doc(owner, "settings", "owner"), {
         uid: "owner-uid",
@@ -67,25 +71,7 @@ describe("isolamento do estúdio e anamnese", () => {
         createdAt: serverTimestamp(),
       }),
     );
-    await assertSucceeds(setDoc(doc(owner, "clients", "a"), { name: "Teste" }));
     await assertFails(getDoc(doc(outsider, "clients", "a")));
-  });
-  it("permite pedido pendente próprio e bloqueia leitura cruzada", async () => {
-    const a = env
-      .authenticatedContext("a-uid", clientToken("a@gmail.com"))
-      .firestore();
-    const b = env
-      .authenticatedContext("b-uid", clientToken("b@gmail.com"))
-      .firestore();
-    await assertSucceeds(
-      setDoc(doc(a, "pendingAccounts", "a-uid"), {
-        uid: "a-uid",
-        verifiedGoogleEmail: "a@gmail.com",
-        requestedAt: serverTimestamp(),
-      }),
-    );
-    await assertFails(getDoc(doc(b, "pendingAccounts", "a-uid")));
-    await assertFails(getDocs(collection(a, "clients")));
   });
   it("restringe submissão a pedido, UID e versão corretos; impede alteração", async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
@@ -303,16 +289,6 @@ describe("isolamento do estúdio e anamnese", () => {
         uid: "owner-uid",
         email: "planetariomkt@gmail.com",
       });
-      await setDoc(doc(db, "portalSettings", "current"), {
-        enabled: true,
-        templateId: "t1",
-        version: 1,
-      });
-      await setDoc(doc(db, "pendingAccounts", "a-uid"), {
-        uid: "a-uid",
-        verifiedGoogleEmail: "a@gmail.com",
-        requestedAt: Timestamp.now(),
-      });
     });
     const a = env
       .authenticatedContext("a-uid", clientToken("a@gmail.com"))
@@ -364,6 +340,26 @@ describe("isolamento do estúdio e anamnese", () => {
       setDoc(doc(b, "clientAccess", "b-uid"), {
         clientId: "a-uid",
         verifiedGoogleEmail: "b@gmail.com",
+        active: true,
+        linkedAt: serverTimestamp(),
+        linkedBy: "self",
+      }),
+    );
+  });
+  it("permite que qualquer cliente Google reative o próprio acesso", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "clientAccess", "a-uid"), {
+        clientId: "cliente-a",
+        verifiedGoogleEmail: "a@gmail.com",
+        active: false,
+        linkedBy: "owner-uid",
+      });
+    });
+    const a = env
+      .authenticatedContext("a-uid", clientToken("a@gmail.com"))
+      .firestore();
+    await assertSucceeds(
+      updateDoc(doc(a, "clientAccess", "a-uid"), {
         active: true,
         linkedAt: serverTimestamp(),
         linkedBy: "self",
@@ -631,5 +627,83 @@ describe("isolamento do estúdio e anamnese", () => {
     expect(product.data()?.quantity).toBe(1);
     expect(lot.data()?.quantity).toBe(1);
     expect(movements.size).toBe(1);
+  });
+  it("expõe somente vagas públicas e ocupa a última vaga de forma atômica", async () => {
+    const startAtMs = Date.now() + 86_400_000;
+    const startAt = new Date(startAtMs).toISOString();
+    const endAt = new Date(startAtMs + 3_600_000).toISOString();
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, "settings", "owner"), { uid: "owner-uid" });
+      await setDoc(doc(db, "availabilitySlots", "slot-1"), {
+        startAt,
+        endAt,
+        startAtMs,
+        endAtMs: startAtMs + 3_600_000,
+        capacity: 1,
+        reservedCount: 0,
+        active: true,
+        label: "Sessão",
+        lastBookingId: "",
+      });
+      await setDoc(doc(db, "availabilitySlots", "hidden"), {
+        active: false,
+      });
+    });
+    const publicDb = env.unauthenticatedContext().firestore();
+    const available = await assertSucceeds(
+      getDocs(
+        query(
+          collection(publicDb, "availabilitySlots"),
+          where("active", "==", true),
+        ),
+      ),
+    );
+    expect(available.size).toBe(1);
+    await assertFails(getDoc(doc(publicDb, "availabilitySlots", "hidden")));
+
+    const reserve = writeBatch(publicDb);
+    reserve.update(doc(publicDb, "availabilitySlots", "slot-1"), {
+      reservedCount: 1,
+      lastBookingId: "booking-1",
+      updatedAt: serverTimestamp(),
+    });
+    reserve.set(doc(publicDb, "publicBookings", "booking-1"), {
+      slotId: "slot-1",
+      startAt,
+      endAt,
+      customerName: "Cliente público",
+      phone: "11999999999",
+      email: "",
+      notes: "",
+      status: "pendente",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await assertSucceeds(reserve.commit());
+    await assertFails(getDoc(doc(publicDb, "publicBookings", "booking-1")));
+
+    const overbook = writeBatch(publicDb);
+    overbook.update(doc(publicDb, "availabilitySlots", "slot-1"), {
+      reservedCount: 2,
+      lastBookingId: "booking-2",
+      updatedAt: serverTimestamp(),
+    });
+    overbook.set(doc(publicDb, "publicBookings", "booking-2"), {
+      slotId: "slot-1",
+      startAt,
+      endAt,
+      customerName: "Outra pessoa",
+      phone: "11888888888",
+      email: "",
+      notes: "",
+      status: "pendente",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await assertFails(overbook.commit());
+
+    const owner = env.authenticatedContext("owner-uid", ownerToken).firestore();
+    await assertSucceeds(getDoc(doc(owner, "publicBookings", "booking-1")));
   });
 });

@@ -4,15 +4,16 @@ import {
   doc,
   getDoc,
   onSnapshot,
+  query,
   runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
-  Timestamp,
   writeBatch,
   type DocumentData,
   type Firestore,
   type Unsubscribe,
+  where,
 } from "firebase/firestore";
 import { requireDb, ownerEmail } from "./firebase";
 import { lotExpired, stockResult } from "./domain";
@@ -25,6 +26,7 @@ import {
 } from "./portal";
 import type {
   AdminData,
+  AvailabilitySlot,
   AnamneseRequest,
   AnamneseSubmission,
   ClientAccess,
@@ -33,6 +35,7 @@ import type {
   Payment,
   Product,
   Project,
+  PublicBooking,
   StockLot,
 } from "./types";
 
@@ -40,13 +43,14 @@ export const collectionNames: (keyof AdminData)[] = [
   "clients",
   "projects",
   "sessions",
+  "availabilitySlots",
+  "publicBookings",
   "quotes",
   "payments",
   "expenses",
   "products",
   "stockLots",
   "stockMovements",
-  "pendingAccounts",
   "clientAccess",
   "formTemplates",
   "anamneseRequests",
@@ -59,13 +63,14 @@ export function emptyAdminData(): AdminData {
     clients: [],
     projects: [],
     sessions: [],
+    availabilitySlots: [],
+    publicBookings: [],
     quotes: [],
     payments: [],
     expenses: [],
     products: [],
     stockLots: [],
     stockMovements: [],
-    pendingAccounts: [],
     clientAccess: [],
     formTemplates: [],
     anamneseRequests: [],
@@ -78,29 +83,51 @@ export async function initializeIdentity(
   user: User,
 ): Promise<"owner" | "client"> {
   const db = requireDb();
-  const email = user.email?.toLowerCase();
+  const email = normalizeEmail(user.email || "");
   const google = user.providerData.some((p) => p.providerId === "google.com");
-  if (!user.emailVerified || !google)
+  if (!user.emailVerified || !google || !email)
     throw new Error("Entre com uma conta Google com email verificado.");
-  if (email === ownerEmail.toLowerCase()) {
-    const ref = doc(db, "settings", "owner");
-    const current = await getDoc(ref);
-    if (!current.exists()) {
-      await setDoc(ref, { uid: user.uid, email, createdAt: serverTimestamp() });
-    } else if (current.data().uid !== user.uid) {
-      throw new Error("A conta proprietária já está vinculada a outro UID.");
-    }
-    return "owner";
+  if (email === ownerEmail.toLowerCase()) return "owner";
+  const accessRef = doc(db, "clientAccess", user.uid);
+  const access = await getDoc(accessRef);
+  if (access.exists()) {
+    if (access.data().active !== true)
+      await updateDoc(accessRef, {
+        active: true,
+        linkedAt: serverTimestamp(),
+        linkedBy: "self",
+      });
+    return "client";
   }
-  const access = await getDoc(doc(db, "clientAccess", user.uid));
-  const pending = doc(db, "pendingAccounts", user.uid);
-  if (!access.exists() && !(await getDoc(pending)).exists()) {
-    await setDoc(pending, {
-      uid: user.uid,
-      verifiedGoogleEmail: email,
-      requestedAt: serverTimestamp(),
+
+  // A conta é vinculada automaticamente quando o e-mail Google corresponde
+  // de forma única a um cliente já cadastrado. Assim, o link público pode ser
+  // usado sem que o estúdio prepare uma solicitação individual antes.
+  const indexRef = doc(db, "clientEmailIndex", await emailIndexId(email));
+  const linked = await runTransaction(db, async (tx) => {
+    const [currentAccess, index] = await Promise.all([
+      tx.get(accessRef),
+      tx.get(indexRef),
+    ]);
+    if (currentAccess.exists()) return true;
+    const uniqueMatch =
+      index.exists() &&
+      index.data().status === "unique" &&
+      !!index.data().clientId &&
+      (!index.data().claimedUid || index.data().claimedUid === user.uid);
+    if (!uniqueMatch) return false;
+    if (index.data().claimedUid !== user.uid)
+      tx.update(indexRef, { claimedUid: user.uid });
+    tx.set(accessRef, {
+      clientId: index.data().clientId,
+      verifiedGoogleEmail: user.email,
+      active: true,
+      linkedAt: serverTimestamp(),
+      linkedBy: "self",
     });
-  }
+    return true;
+  });
+  if (linked) return "client";
   return "client";
 }
 
@@ -190,6 +217,137 @@ export async function createRecord(name: keyof AdminData, data: DocumentData) {
   }
   await setDoc(ref, record);
   return ref;
+}
+
+export function watchAvailableSlots(
+  onChange: (slots: AvailabilitySlot[]) => void,
+  onError: (error: Error) => void,
+): Unsubscribe {
+  return onSnapshot(
+    query(
+      collection(requireDb(), "availabilitySlots"),
+      where("active", "==", true),
+    ),
+    (snap) =>
+      onChange(
+        snap.docs
+          .map((item) => ({ id: item.id, ...item.data() }) as AvailabilitySlot)
+          .sort((a, b) => a.startAt.localeCompare(b.startAt)),
+      ),
+    onError,
+  );
+}
+
+export type PublicBookingInput = Pick<
+  PublicBooking,
+  "customerName" | "phone" | "email" | "notes"
+>;
+
+export async function requestPublicBooking(
+  slotId: string,
+  input: PublicBookingInput,
+) {
+  const db = requireDb();
+  const slotRef = doc(db, "availabilitySlots", slotId);
+  const bookingRef = doc(collection(db, "publicBookings"));
+  await runTransaction(db, async (tx) => {
+    const current = await tx.get(slotRef);
+    if (!current.exists())
+      throw new Error("Este horário não está mais disponível.");
+    const slot = current.data() as AvailabilitySlot;
+    if (
+      !slot.active ||
+      slot.startAtMs <= Date.now() ||
+      slot.reservedCount >= slot.capacity
+    )
+      throw new Error("Este horário acabou de ficar indisponível.");
+    tx.update(slotRef, {
+      reservedCount: slot.reservedCount + 1,
+      lastBookingId: bookingRef.id,
+      updatedAt: serverTimestamp(),
+    });
+    tx.set(bookingRef, {
+      slotId,
+      startAt: slot.startAt,
+      endAt: slot.endAt,
+      customerName: input.customerName.trim(),
+      phone: input.phone.trim(),
+      email: input.email.trim().toLowerCase(),
+      notes: input.notes.trim(),
+      status: "pendente",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  });
+  return bookingRef.id;
+}
+
+const bookingOccupiesSlot = (status: PublicBooking["status"]) =>
+  status === "pendente" || status === "confirmado";
+
+export async function updatePublicBooking(
+  booking: PublicBooking,
+  next: Pick<PublicBooking, "status" | "slotId">,
+) {
+  const db = requireDb();
+  const bookingRef = doc(db, "publicBookings", booking.id);
+  await runTransaction(db, async (tx) => {
+    const bookingSnap = await tx.get(bookingRef);
+    if (!bookingSnap.exists())
+      throw new Error("Este agendamento não foi encontrado.");
+    const currentBooking = {
+      id: bookingSnap.id,
+      ...bookingSnap.data(),
+    } as PublicBooking;
+    const oldActive = bookingOccupiesSlot(currentBooking.status);
+    const nextActive = bookingOccupiesSlot(next.status);
+    if (nextActive && !next.slotId)
+      throw new Error("Selecione um horário para manter o agendamento ativo.");
+
+    const slotIds = [
+      ...new Set([currentBooking.slotId, next.slotId].filter(Boolean)),
+    ];
+    const slotSnaps = await Promise.all(
+      slotIds.map((id) => tx.get(doc(db, "availabilitySlots", id))),
+    );
+    const slots = new Map(
+      slotSnaps
+        .filter((snap) => snap.exists())
+        .map((snap) => [snap.id, snap.data() as AvailabilitySlot]),
+    );
+
+    if (oldActive && (!nextActive || currentBooking.slotId !== next.slotId)) {
+      const oldSlot = slots.get(currentBooking.slotId);
+      if (oldSlot)
+        tx.update(doc(db, "availabilitySlots", currentBooking.slotId), {
+          reservedCount: Math.max(0, oldSlot.reservedCount - 1),
+          updatedAt: serverTimestamp(),
+        });
+    }
+    if (nextActive && (!oldActive || currentBooking.slotId !== next.slotId)) {
+      const newSlot = slots.get(next.slotId);
+      if (!newSlot) throw new Error("Horário não encontrado.");
+      if (
+        !newSlot.active ||
+        newSlot.startAtMs <= Date.now() ||
+        newSlot.reservedCount >= newSlot.capacity
+      )
+        throw new Error("O horário selecionado não tem mais vagas.");
+      tx.update(doc(db, "availabilitySlots", next.slotId), {
+        reservedCount: newSlot.reservedCount + 1,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    const selectedSlot = next.slotId ? slots.get(next.slotId) : undefined;
+    tx.update(bookingRef, {
+      status: next.status,
+      slotId: next.slotId,
+      ...(selectedSlot
+        ? { startAt: selectedSlot.startAt, endAt: selectedSlot.endAt }
+        : {}),
+      updatedAt: serverTimestamp(),
+    });
+  });
 }
 export async function editRecord(
   name: keyof AdminData,
@@ -312,45 +470,6 @@ export async function getRecord<T>(
   return snap.exists() ? ({ id: snap.id, ...snap.data() } as T) : null;
 }
 
-export async function linkClient(
-  uid: string,
-  clientId: string,
-  email: string,
-  ownerUid: string,
-) {
-  const db = requireDb();
-  const client = await getDoc(doc(db, "clients", clientId));
-  if (!client.exists()) throw new Error("Cliente não encontrado.");
-  const clientEmail = normalizeEmail(client.data().email || "");
-  const indexRef = clientEmail
-    ? doc(db, "clientEmailIndex", await emailIndexId(clientEmail))
-    : null;
-  await runTransaction(db, async (tx) => {
-    const index = indexRef ? await tx.get(indexRef) : null;
-    if (
-      index?.exists() &&
-      index.data().status === "unique" &&
-      index.data().clientId === clientId
-    ) {
-      const claimedUid = index.data().claimedUid;
-      if (claimedUid && claimedUid !== uid)
-        throw new Error(
-          "Este cadastro já está vinculado a outra conta Google.",
-        );
-      tx.update(indexRef!, { claimedUid: uid });
-    }
-    tx.set(doc(db, "clientAccess", uid), {
-      clientId,
-      verifiedGoogleEmail: email,
-      active: true,
-      linkedAt: serverTimestamp(),
-      linkedBy: ownerUid,
-    });
-  });
-}
-export async function revokeClient(uid: string) {
-  await updateDoc(doc(requireDb(), "clientAccess", uid), { active: false });
-}
 export async function publishTemplate(
   data: Pick<FormTemplate, "questions" | "procedureTerm" | "imageConsentTerm">,
   version: number,
@@ -382,35 +501,6 @@ export async function publishTemplate(
   await batch.commit();
   return ref;
 }
-export async function createAnamneseRequest(
-  data: Pick<
-    AnamneseRequest,
-    "clientId" | "projectId" | "assignedUid" | "templateId"
-  > & { expiresAt: string },
-) {
-  return createRecord("anamneseRequests", {
-    ...data,
-    expiresAt: Timestamp.fromDate(new Date(data.expiresAt)),
-    status: "enviada",
-    requestedAt: serverTimestamp(),
-  });
-}
-export async function createInitialAnamneseRequest(
-  clientId: string,
-  assignedUid: string,
-  templateId: string,
-) {
-  return createRecord("anamneseRequests", {
-    kind: "initial",
-    clientId,
-    projectId: "",
-    assignedUid,
-    templateId,
-    status: "enviada",
-    requestedAt: serverTimestamp(),
-  });
-}
-
 export async function submitAnamnese(
   user: User,
   request: AnamneseRequest,

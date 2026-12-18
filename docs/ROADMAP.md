@@ -37,7 +37,7 @@ Ordem de grandeza para uma pessoa desenvolvendo em tempo integral, com testes: f
 | Storage exigir Blaze | Necessidade de faturamento | Manter fotos para fase 5 e ativar apenas quando necessário |
 | Agenda concorrente sem servidor | Sobreposição eventual | Um usuário no MVP; checagem visual e revisão antes de equipe |
 | Perda de dados por erro/exclusão | Falta de histórico | Exportação regular, confirmação e teste de restauração |
-| Conta Google errada vinculada ao cliente | Resposta de saúde atribuída à pessoa errada | Aprovação manual do UID pelo proprietário; revogação e testes de troca de conta |
+| Conta Google errada vinculada ao cliente | Resposta de saúde atribuída à pessoa errada | Correspondência somente por e-mail Google verificado e índice único; sem correspondência, criar novo perfil |
 | Confundir login Google com identidade civil/assinatura qualificada | Prova inadequada do aceite | Registro de evidências e revisão jurídica antes do lançamento |
 | Exposição cruzada de anamneses | Dano grave de privacidade | Regras por UID+`clientId`, criação única e testes de ataque no emulador |
 | Saldo ou lote incorreto | Compra/falta de material e custo errado | Movimentos idempotentes, transação produto+lote, testes de vencimento e perda |

@@ -10,7 +10,13 @@ import {
 } from "../components";
 import { createRecord, editRecord } from "../lib/data";
 import type { AdminData, Client } from "../lib/types";
-import { brl, errorMessage, normalize } from "../lib/utils";
+import {
+  brl,
+  dateTimeBR,
+  errorMessage,
+  moneyInput,
+  normalize,
+} from "../lib/utils";
 
 const blank = {
   name: "",
@@ -21,6 +27,16 @@ const blank = {
   source: "",
   notes: "",
   active: true,
+};
+
+const blankProject = {
+  name: "",
+  description: "",
+  style: "",
+  bodyArea: "",
+  price: "",
+  estimatedMinutes: 60,
+  notes: "",
 };
 
 export function ClientsPage({ data }: { data: AdminData }) {
@@ -162,10 +178,38 @@ export function ClientDetail({
   const client = data.clients.find((c) => c.id === clientId);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Client | null>(null);
+  const [creatingProject, setCreatingProject] = useState(false);
+  const [projectDraft, setProjectDraft] = useState(blankProject);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   if (!client) return <Empty>Cliente não encontrado.</Empty>;
   const projects = data.projects.filter((p) => p.clientId === clientId);
+  const projectIds = new Set(projects.map((project) => project.id));
+  const payments = data.payments.filter(
+    (payment) => projectIds.has(payment.projectId) && !payment.voidedAt,
+  );
+  const combined = projects.reduce(
+    (total, project) => total + project.priceCents,
+    0,
+  );
+  const paid = payments.reduce(
+    (total, payment) => total + payment.signedAmountCents,
+    0,
+  );
+  const upcomingSessions = data.sessions
+    .filter(
+      (session) =>
+        projectIds.has(session.projectId) &&
+        new Date(session.startAt).getTime() >= Date.now() &&
+        session.status !== "cancelada",
+    )
+    .sort((a, b) => a.startAt.localeCompare(b.startAt));
+  const submissions = data.anamneseSubmissions
+    .filter((submission) => submission.clientId === clientId)
+    .sort((a, b) => String(b.signedAt).localeCompare(String(a.signedAt)));
+  const access = data.clientAccess.find(
+    (item) => item.clientId === clientId && item.active,
+  );
   async function save(e: FormEvent) {
     e.preventDefault();
     if (!draft) return;
@@ -184,6 +228,30 @@ export function ClientDetail({
         active: draft.active,
       });
       setEditing(false);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function createProject(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      await createRecord("projects", {
+        clientId,
+        name: projectDraft.name.trim(),
+        description: projectDraft.description,
+        style: projectDraft.style,
+        bodyArea: projectDraft.bodyArea,
+        status: "ideia",
+        priceCents: moneyInput(projectDraft.price),
+        estimatedMinutes: Number(projectDraft.estimatedMinutes),
+        notes: projectDraft.notes,
+      });
+      setProjectDraft(blankProject);
+      setCreatingProject(false);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -211,6 +279,24 @@ export function ClientDetail({
           </Button>
         }
       />
+      <div className="stats-grid compact">
+        <div className="stat-card">
+          <span>Projetos</span>
+          <strong>{projects.length}</strong>
+        </div>
+        <div className="stat-card">
+          <span>Próximas sessões</span>
+          <strong>{upcomingSessions.length}</strong>
+        </div>
+        <div className="stat-card">
+          <span>Recebido</span>
+          <strong>{brl(paid)}</strong>
+        </div>
+        <div className="stat-card">
+          <span>Saldo</span>
+          <strong>{brl(combined - paid)}</strong>
+        </div>
+      </div>
       <div className="two-col">
         <Section title="Dados do cliente">
           {editing && draft ? (
@@ -299,6 +385,16 @@ export function ClientDetail({
                 <strong>{client.instagram || "—"}</strong>
               </p>
               <p>
+                <span>Nascimento</span>
+                <strong>
+                  {client.birthDate
+                    ? new Date(
+                        `${client.birthDate}T12:00:00`,
+                      ).toLocaleDateString("pt-BR")
+                    : "—"}
+                </strong>
+              </p>
+              <p>
                 <span>Origem</span>
                 <strong>{client.source || "—"}</strong>
               </p>
@@ -309,24 +405,143 @@ export function ClientDetail({
             </div>
           )}
         </Section>
-        <Section
-          title="Anamnese"
-          action={<a href={`#/clientes/${client.id}/anamneses`}>Abrir →</a>}
-        >
-          <p>Solicitações e fichas assinadas deste cliente.</p>
-          <strong>
-            {
-              data.anamneseRequests.filter((r) => r.clientId === client.id)
-                .length
-            }{" "}
-            solicitações
-          </strong>
+        <Section title="Acesso do cliente">
+          {access ? (
+            <>
+              <div className="detail-lines">
+                <p>
+                  <span>Conta Google</span>
+                  <strong>{access.verifiedGoogleEmail}</strong>
+                </p>
+                <p>
+                  <span>Status</span>
+                  <strong>Ativo</strong>
+                </p>
+              </div>
+            </>
+          ) : (
+            <p>
+              O acesso será criado automaticamente quando este cliente entrar
+              com uma conta Google.
+            </p>
+          )}
         </Section>
       </div>
+      {error && !editing && <p className="notice error">{error}</p>}
+      <Section title="Próximos agendamentos">
+        {upcomingSessions.length ? (
+          <div className="list">
+            {upcomingSessions.map((session) => {
+              const project = projects.find(
+                (item) => item.id === session.projectId,
+              );
+              return (
+                <a
+                  key={session.id}
+                  className="list-row"
+                  href={`#/projetos/${session.projectId}`}
+                >
+                  <div>
+                    <strong>{dateTimeBR(session.startAt)}</strong>
+                    <span>{project?.name || "Projeto"}</span>
+                  </div>
+                  <Badge>{session.status}</Badge>
+                </a>
+              );
+            })}
+          </div>
+        ) : (
+          <Empty>Nenhuma sessão futura para este cliente.</Empty>
+        )}
+      </Section>
       <Section
         title="Projetos deste cliente"
-        action={<a href="#/projetos">Ver projetos →</a>}
+        action={
+          <Button
+            variant="secondary"
+            onClick={() => setCreatingProject(!creatingProject)}
+          >
+            {creatingProject ? "Fechar" : "Novo projeto"}
+          </Button>
+        }
       >
+        {creatingProject && (
+          <form className="form-grid" onSubmit={createProject}>
+            <Field label="Nome do projeto *">
+              <input
+                required
+                value={projectDraft.name}
+                onChange={(e) =>
+                  setProjectDraft({ ...projectDraft, name: e.target.value })
+                }
+              />
+            </Field>
+            <Field label="Estilo">
+              <input
+                value={projectDraft.style}
+                onChange={(e) =>
+                  setProjectDraft({ ...projectDraft, style: e.target.value })
+                }
+              />
+            </Field>
+            <Field label="Região do corpo">
+              <input
+                value={projectDraft.bodyArea}
+                onChange={(e) =>
+                  setProjectDraft({ ...projectDraft, bodyArea: e.target.value })
+                }
+              />
+            </Field>
+            <Field label="Valor combinado (R$)">
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={projectDraft.price}
+                onChange={(e) =>
+                  setProjectDraft({ ...projectDraft, price: e.target.value })
+                }
+              />
+            </Field>
+            <Field label="Minutos estimados">
+              <input
+                type="number"
+                min="1"
+                value={projectDraft.estimatedMinutes}
+                onChange={(e) =>
+                  setProjectDraft({
+                    ...projectDraft,
+                    estimatedMinutes: Number(e.target.value),
+                  })
+                }
+              />
+            </Field>
+            <Field label="Descrição">
+              <textarea
+                value={projectDraft.description}
+                onChange={(e) =>
+                  setProjectDraft({
+                    ...projectDraft,
+                    description: e.target.value,
+                  })
+                }
+              />
+            </Field>
+            <Field label="Notas">
+              <textarea
+                value={projectDraft.notes}
+                onChange={(e) =>
+                  setProjectDraft({ ...projectDraft, notes: e.target.value })
+                }
+              />
+            </Field>
+            <FormActions
+              busy={busy}
+              label="Criar projeto"
+              cancel={() => setCreatingProject(false)}
+            />
+          </form>
+        )}
         {projects.length ? (
           <div className="list">
             {projects.map((p) => (
@@ -343,6 +558,54 @@ export function ClientDetail({
           <Empty>Nenhum projeto vinculado.</Empty>
         )}
       </Section>
+      <div className="two-col">
+        <Section
+          title="Financeiro"
+          action={<a href="#/financeiro">Abrir financeiro →</a>}
+        >
+          <div className="detail-lines">
+            <p>
+              <span>Valor dos projetos</span>
+              <strong>{brl(combined)}</strong>
+            </p>
+            <p>
+              <span>Total recebido</span>
+              <strong>{brl(paid)}</strong>
+            </p>
+            <p>
+              <span>Saldo em aberto</span>
+              <strong>{brl(combined - paid)}</strong>
+            </p>
+          </div>
+        </Section>
+        <Section
+          title="Anamnese"
+          action={<a href={`#/clientes/${client.id}/anamneses`}>Ver ficha →</a>}
+        >
+          {submissions.length ? (
+            <div className="detail-lines">
+              <p>
+                <span>Fichas recebidas</span>
+                <strong>{submissions.length}</strong>
+              </p>
+              <p>
+                <span>Revisão</span>
+                <strong>
+                  {data.anamneseReviews.some((review) =>
+                    submissions.some(
+                      (submission) => submission.id === review.id,
+                    ),
+                  )
+                    ? "Com ficha revisada"
+                    : "Pendente"}
+                </strong>
+              </p>
+            </div>
+          ) : (
+            <Empty>Nenhuma anamnese recebida.</Empty>
+          )}
+        </Section>
+      </div>
     </>
   );
 }

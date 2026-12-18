@@ -9,8 +9,8 @@
 | 1.01 | P0 | — | Inicializar Git e Vite/React/TypeScript | App local abre; typecheck, lint e build passam |
 | 1.02 | P0 | 1.01 | Criar repo GitHub e workflow Pages | Push publica `dist`; rota com `#` recarrega |
 | 1.03 | P0 | 1.01 | Configurar Firebase Auth Google e Firestore de desenvolvimento; adaptar fluxo do botão Google do app de referência | Proprietário e cliente de teste entram em desktop/celular; OAuth é do Planetário |
-| 1.04 | P0 | 1.03 | Escrever regras deny all com papéis admin/cliente pendente/vinculado | Emulador nega visitante e leitura cruzada; cliente não acessa administração |
-| 1.05 | P1 | 1.01 | Criar shell, tema `planetario`, login e telas de acesso pendente | Desktop/mobile e claro/escuro acessíveis |
+| 1.04 | P0 | 1.03 | Escrever regras deny all com papéis admin/cliente | Emulador limita administração ao e-mail proprietário e nega leitura cruzada |
+| 1.05 | P1 | 1.01 | Criar shell, tema `planetario`, login e autocadastro de cliente | Desktop/mobile e claro/escuro acessíveis |
 | 1.06 | P0 | 1.02–1.05 | Separar Firebase de produção e pipeline de regras | Build sem segredos/dados; regras testadas antes de publicar |
 
 ## Fase 2 — Operação
@@ -28,9 +28,9 @@
 | ID | Pri. | Dep. | Tarefa | Conclusão |
 |---|---|---|---|---|
 | 3.01 | P0 | 2.01 | Validar perguntas, termo, imagem, menores, retenção e regras locais | Conteúdo e base legal documentados e revisados antes de dados reais |
-| 3.02 | P0 | 1.04, 2.01 | Criar pedido pendente e vínculo manual `googleUid → clientId` | Só proprietário aprova/revoga; email digitado não vincula |
-| 3.03 | P0 | 3.01–3.02, 2.02 | Criar modelos versionados e solicitações por projeto | Link sem dados pessoais; pedido atribuído ao UID correto, expira/revoga |
-| 3.04 | P0 | 3.03 | Criar formulário móvel e validação de respostas | Cliente vinculado responde; conta errada/pendente vê estado seguro |
+| 3.02 | P0 | 1.04, 2.01 | Criar identificação por e-mail Google e autocadastro | Correspondência única reutiliza cliente; demais contas criam perfil próprio |
+| 3.03 | P0 | 3.01–3.02, 2.02 | Criar modelos versionados e solicitação inicial determinística | Link único sem dados pessoais; pedido atribuído ao UID correto |
+| 3.04 | P0 | 3.03 | Criar formulário móvel e validação de respostas | Cliente autenticado responde somente a própria ficha |
 | 3.05 | P0 | 3.04 | Criar aceite explícito com nova autenticação Google e submissão imutável | UID/email/termo/versão/respostas/horário do servidor preservados; dupla submissão negada |
 | 3.06 | P0 | 3.05 | Criar revisão privada e cópia imprimível para cliente/estúdio | Proprietário revisa sem editar resposta; cliente lê só a própria |
 | 3.07 | P0 | 3.06 | Criar exportação protegida e ensaiar restauração | Ficha e vínculo restaurados em projeto isolado antes do lançamento |

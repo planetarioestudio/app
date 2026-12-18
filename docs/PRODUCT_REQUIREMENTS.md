@@ -12,12 +12,12 @@ A referência SVG anexada fornece a organização do painel. A identidade usa o 
 
 **Usuários iniciais:** proprietário/tatuador, com conta Google autorizada como administrador; clientes, com conta Google verificada e acesso limitado à própria anamnese. O sistema pode registrar o nome de outro profissional no futuro sem abrir acesso a ele. A separação entre área privada administrativa e entrada pública limitada segue a ideia do [lista-queeridas](https://github.com/MaximusGugu/lista-queeridas/blob/main/firestore.rules), com regras próprias para dados de saúde.
 
-1. Cadastrar o cliente e a origem do contato.
-2. Criar um projeto ligado ao cliente, com descrição, estilo, região, valor combinado e referências opcionais.
+1. Cadastrar o cliente e a origem do contato. O perfil do cliente concentra dados, financeiro, próximas sessões, projetos e anamneses.
+2. Criar um projeto dentro do cliente, com descrição, estilo, região, valor combinado e referências opcionais. A visão global de projetos reúne todos os clientes.
 3. Registrar uma ou mais sessões na agenda e acompanhar confirmação, conclusão, cancelamento ou falta.
 4. Calcular um preço sugerido, criar orçamento simples e gerar PDF local para envio manual por WhatsApp.
-5. Enviar ao cliente a entrada Google do app. O primeiro acesso gera pedido pendente; o proprietário confere a conta e vincula o UID ao ID do cliente.
-6. Criar a solicitação para esse cliente e enviar o link específico. Ele responde às perguntas, vê o texto vigente e aciona **“Concordo e assino”**; respostas, aceite e evidências são gravados como versão imutável. O proprietário revisa a ficha antes da sessão.
+5. Enviar o link único de anamnese. Depois do login Google, o sistema identifica um cliente existente por correspondência única de e-mail; se não houver correspondência, coleta os dados mínimos e cria o perfil.
+6. Abrir a anamnese como segundo passo do fluxo. O cliente responde às perguntas, vê o texto vigente e aciona **“Concordo e assino”**; respostas, aceite e evidências são gravados como versão imutável e vinculados ao perfil. O proprietário revisa a ficha dentro do cliente antes da sessão.
 7. Marcar manualmente a resposta ao orçamento e o sinal recebido; o sinal abate o saldo do projeto.
 8. Concluir a sessão, registrar o lote e a quantidade de materiais consumidos, pagamento, despesa e notas de acompanhamento.
 9. Consultar painel, histórico e relatórios simples; exportar dados quando necessário.
@@ -30,7 +30,7 @@ As informações do cliente são reaproveitadas em projetos, agenda, anamnese e 
 |---|---|---|
 | 1. Base | Vite/React/TypeScript, GitHub Pages, Firebase Auth Google, regras separadas para proprietário e cliente, layout | Site abre na URL Pages; cliente não lê dados administrativos ou de outro cliente |
 | 2. Operação | Clientes, projetos, agenda e painel operacional | Fluxo cliente→projeto→sessão funciona no celular e desktop; histórico não duplica cadastro |
-| 3. Anamnese | Cadastro de vínculo Google↔cliente, formulário móvel, consentimentos separados, aceite autenticado, histórico e revisão | Cada ficha é ligada ao `clientId` correto; somente cliente vinculado envia a própria ficha; versão enviada é imutável |
+| 3. Anamnese | Link único, identificação/criação do cliente, formulário móvel, consentimentos separados, aceite autenticado, histórico no perfil e revisão | Cada ficha é ligada ao `clientId` correto; somente cliente vinculado envia a própria ficha; versão enviada é imutável |
 | 4. Comercial, caixa, estoque e lançamento | Precificação, orçamento/PDF, sinal, pagamentos, despesas, produtos, lotes/validade, entradas, consumo e alertas | Caixa concilia; consumo baixa o lote uma vez e compõe custo da sessão; anamnese está pronta e validada |
 | 5. Arquivos | Firebase Storage privado para fotos e referências | Arquivos protegidos e recuperáveis; uso de Storage requer Blaze |
 | 6. Opcional | Kits, lista de compras, equipe, relatórios avançados, automações e integrações | Cada recurso é reavaliado antes de entrar no produto |
@@ -50,7 +50,7 @@ O **primeiro lançamento é o fim da fase 4**, reunindo clientes, projetos, agen
 | Arquivos | Referências e fotos privadas quando Storage estiver ativo | Portal público de envio pelo cliente |
 | Estoque | Produto, categoria, unidade, custo, fornecedor registrado, lote e validade quando aplicáveis, entradas, consumo por sessão, perdas/ajustes e alertas de mínimo/vencimento | Kits, pedidos de compra e gestão avançada de fornecedores |
 | Pós-atendimento | Anotações e lembrete manual no projeto | Mensagens automáticas e portal do cliente |
-| Anamnese | Perguntas e termo versionados; login Google; vínculo manual por UID; respostas e aceite autenticado; revisão privada; consentimento de imagem separado e opcional | Assinatura qualificada, portal amplo do cliente e automação de envio |
+| Anamnese | Perguntas e termo versionados; link único; login Google; identificação por e-mail verificado; respostas e aceite autenticado; revisão no cliente; consentimento de imagem separado e opcional | Assinatura qualificada e automação de envio |
 | Equipe/relatórios | Relatórios simples de uso pessoal | Papéis, repasses e análises avançadas |
 
 ## 5. Requisitos de interface e dados
@@ -61,7 +61,7 @@ Dados financeiros são registro gerencial, não contabilidade fiscal. Respostas 
 
 ## 6. Validações e adiamentos
 
-- Confirmar a conta Google que será o UID proprietário e o procedimento manual de vincular uma conta Google de cliente ao cadastro correto.
+- Confirmar a conta Google que será o UID proprietário e o procedimento de conferência para e-mails duplicados ou contas excepcionais que não possam ser vinculadas automaticamente.
 - Confirmar política de sinal, cancelamento e falta antes de registrar descontos ou devoluções automáticas; inicialmente tudo é ajuste manual explícito.
 - **Antes do primeiro lançamento**, validar conteúdo da anamnese, base legal, retenção, política para menores, forma de aceite e regras sanitárias da cidade/estado. A [Anvisa](https://www.gov.br/anvisa/pt-br/assuntos/servicosdesaude/saloes-tatuagens-creches/tatuagem-e-piercing) remete a fiscalização e regras locais.
 - Links públicos de orçamento, automações de WhatsApp, assinatura qualificada, multiusuário e multiestúdio exigem nova decisão de arquitetura; não devem surgir como botões inativos no MVP.

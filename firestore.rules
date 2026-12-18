@@ -6,14 +6,8 @@ service cloud.firestore {
         && request.auth.token.email_verified == true
         && request.auth.token.firebase.sign_in_provider == 'google.com';
     }
-    function bootstrapAccount() {
-      return googleUser() && request.auth.token.email == 'planetariomkt@gmail.com';
-    }
-    function ownerPath() {
-      return /databases/$(database)/documents/settings/owner;
-    }
     function owner() {
-      return googleUser() && exists(ownerPath()) && get(ownerPath()).data.uid == request.auth.uid;
+      return googleUser() && request.auth.token.email == 'planetariomkt@gmail.com';
     }
     function accessPath() {
       return /databases/$(database)/documents/clientAccess/$(request.auth.uid);
@@ -45,14 +39,7 @@ service cloud.firestore {
     }
 
     match /settings/owner {
-      allow get: if bootstrapAccount() || owner();
-      allow create: if bootstrapAccount()
-        && !exists(ownerPath())
-        && request.resource.data.keys().hasOnly(['uid', 'email', 'createdAt'])
-        && request.resource.data.uid == request.auth.uid
-        && request.resource.data.email == request.auth.token.email
-        && request.resource.data.createdAt == request.time;
-      allow list, update, delete: if false;
+      allow read, write: if owner();
     }
     match /settings/app { allow read, write: if owner(); }
 
@@ -173,6 +160,54 @@ service cloud.firestore {
     }
     match /projects/{id} { allow read, write: if owner(); }
     match /sessions/{id} { allow read, write: if owner(); }
+    match /availabilitySlots/{id} {
+      allow get, list: if owner() || resource.data.active == true;
+      allow create, delete: if owner();
+      allow update: if owner() || (
+        resource.data.active == true
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'reservedCount', 'lastBookingId', 'updatedAt'
+        ])
+        && request.resource.data.reservedCount == resource.data.reservedCount + 1
+        && request.resource.data.reservedCount <= resource.data.capacity
+        && request.resource.data.lastBookingId is string
+        && request.resource.data.lastBookingId.size() > 0
+        && request.resource.data.updatedAt == request.time
+        && getAfter(/databases/$(database)/documents/publicBookings/$(request.resource.data.lastBookingId)).data.slotId == id
+        && getAfter(/databases/$(database)/documents/publicBookings/$(request.resource.data.lastBookingId)).data.status == 'pendente'
+        && getAfter(/databases/$(database)/documents/publicBookings/$(request.resource.data.lastBookingId)).data.createdAt == request.time
+      );
+    }
+    match /publicBookings/{id} {
+      allow read: if owner();
+      allow update, delete: if owner();
+      allow create: if !exists(/databases/$(database)/documents/publicBookings/$(id))
+        && request.resource.data.keys().hasOnly([
+          'slotId', 'startAt', 'endAt', 'customerName', 'phone', 'email',
+          'notes', 'status', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.slotId is string
+        && request.resource.data.customerName is string
+        && request.resource.data.customerName.size() > 1
+        && request.resource.data.customerName.size() <= 120
+        && request.resource.data.phone is string
+        && request.resource.data.phone.size() <= 40
+        && request.resource.data.email is string
+        && request.resource.data.email.size() <= 160
+        && (request.resource.data.phone.size() > 0 || request.resource.data.email.size() > 0)
+        && request.resource.data.notes is string
+        && request.resource.data.notes.size() <= 1000
+        && request.resource.data.status == 'pendente'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && get(/databases/$(database)/documents/availabilitySlots/$(request.resource.data.slotId)).data.active == true
+        && get(/databases/$(database)/documents/availabilitySlots/$(request.resource.data.slotId)).data.startAtMs > request.time.toMillis()
+        && request.resource.data.startAt == get(/databases/$(database)/documents/availabilitySlots/$(request.resource.data.slotId)).data.startAt
+        && request.resource.data.endAt == get(/databases/$(database)/documents/availabilitySlots/$(request.resource.data.slotId)).data.endAt
+        && getAfter(/databases/$(database)/documents/availabilitySlots/$(request.resource.data.slotId)).data.reservedCount
+          == get(/databases/$(database)/documents/availabilitySlots/$(request.resource.data.slotId)).data.reservedCount + 1
+        && getAfter(/databases/$(database)/documents/availabilitySlots/$(request.resource.data.slotId)).data.lastBookingId == id;
+    }
     match /quotes/{id} {
       allow read, create: if owner();
       allow update: if owner() && (
@@ -187,23 +222,10 @@ service cloud.firestore {
     match /stockLots/{id} { allow read, write: if owner(); }
     match /stockMovements/{id} { allow read, write: if owner(); }
 
-    match /pendingAccounts/{uid} {
-      allow read: if owner() || (googleUser() && request.auth.uid == uid);
-      allow create: if googleUser() && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['uid', 'verifiedGoogleEmail', 'requestedAt'])
-        && request.resource.data.uid == uid
-        && request.resource.data.verifiedGoogleEmail == request.auth.token.email
-        && request.resource.data.requestedAt == request.time;
-      allow update: if owner();
-      allow delete: if owner() || (googleUser() && request.auth.uid == uid
-        && getAfter(accessPath()).data.active == true);
-    }
     match /clientAccess/{uid} {
       allow get: if owner() || (googleUser() && request.auth.uid == uid);
       allow list: if owner();
       allow create: if owner() || (googleUser() && request.auth.uid == uid
-        && exists(/databases/$(database)/documents/portalSettings/current)
-        && get(/databases/$(database)/documents/portalSettings/current).data.enabled == true
         && request.resource.data.keys().hasOnly([
           'clientId', 'verifiedGoogleEmail', 'active', 'linkedAt', 'linkedBy'
         ])
@@ -221,7 +243,15 @@ service cloud.firestore {
             && getAfter(emailIndexPath()).data.clientId == request.resource.data.clientId
             && getAfter(emailIndexPath()).data.claimedUid == uid)
         ));
-      allow update, delete: if owner();
+      allow update: if owner() || (googleUser() && request.auth.uid == uid
+        && resource.data.verifiedGoogleEmail == request.auth.token.email
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'active', 'linkedAt', 'linkedBy'
+        ])
+        && request.resource.data.active == true
+        && request.resource.data.linkedAt == request.time
+        && request.resource.data.linkedBy == 'self');
+      allow delete: if owner();
     }
     match /formTemplates/{id} {
       allow get: if owner() || linked();
@@ -261,7 +291,6 @@ service cloud.firestore {
           && request.resource.data.projectId == ''
           && request.resource.data.assignedUid == request.auth.uid
           && request.resource.data.templateId == get(/databases/$(database)/documents/portalSettings/current).data.templateId
-          && get(/databases/$(database)/documents/portalSettings/current).data.enabled == true
           && request.resource.data.status == 'enviada'
           && request.resource.data.requestedAt == request.time
           && !('initialSignedAt' in get(portalPath(request.resource.data.clientId)).data));

@@ -21,7 +21,7 @@ import {
 } from "./lib/data";
 import { errorMessage } from "./lib/utils";
 import type { AdminData, ClientAccess } from "./lib/types";
-import { Button } from "./components";
+import { Button, PageTitle, Section } from "./components";
 import { Dashboard } from "./pages/Dashboard";
 import { ClientsPage, ClientDetail } from "./pages/Clients";
 import { ProjectsPage, ProjectDetail } from "./pages/Projects";
@@ -36,13 +36,16 @@ import { FinancePage } from "./pages/Finance";
 import { StockPage } from "./pages/Stock";
 import { SettingsPage } from "./pages/Settings";
 import { ClientPortalPage, RegistrationPage } from "./pages/ClientPortal";
+import { PublicBookingPage } from "./pages/PublicBooking";
+import logoMark from "./assets/logo.svg";
+import fullLogo from "./assets/logotipo-completo.svg";
 
-const nav = [
+const nav: Array<[string, string]> = [
   ["/", "Visão geral"],
   ["/agenda", "Agenda"],
   ["/clientes", "Clientes"],
   ["/projetos", "Projetos"],
-  ["/anamneses", "Anamneses"],
+  ["/anamneses", "Anamnese"],
   ["/orcamentos", "Orçamentos"],
   ["/financeiro", "Financeiro"],
   ["/estoque", "Estoque"],
@@ -145,6 +148,10 @@ export default function App() {
     if (auth) await signOut(auth);
     location.hash = "#/login";
   }
+  async function testAnamneseAsClient() {
+    location.hash = "#/anamnese";
+    if (auth) await signOut(auth);
+  }
   function toggleTheme() {
     setTheme(theme === "light" ? "dark" : "light");
   }
@@ -153,7 +160,7 @@ export default function App() {
     return (
       <div className="setup-screen">
         <div className="setup-card">
-          <span className="brand-symbol">✳</span>
+          <img className="brand-mark setup-mark" src={logoMark} alt="" />
           <h1>Planetário Estúdio</h1>
           <p>
             A base do aplicativo está pronta. Configure o Firebase em{" "}
@@ -165,6 +172,7 @@ export default function App() {
         </div>
       </div>
     );
+  if (route === "/agendar") return <PublicBookingPage />;
   if (loading)
     return (
       <div className="loading-screen">Preparando o Planetário Estúdio…</div>
@@ -173,12 +181,11 @@ export default function App() {
     return (
       <div className="login-screen">
         <div className="login-art">
-          <span className="brand-symbol">✳</span>
-          <p>
-            Planetário
-            <br />
-            Estúdio
-          </p>
+          <img
+            className="brand-lockup login-lockup"
+            src={fullLogo}
+            alt="Planetário Estúdio"
+          />
           <span>Organização para criar com calma.</span>
         </div>
         <div className="login-card">
@@ -206,7 +213,7 @@ export default function App() {
       <div className="client-shell">
         <header>
           <a href="#/cliente" className="brand">
-            <span className="brand-symbol">✳</span>
+            <img className="brand-mark" src={logoMark} alt="" />
             <span>
               Planetário <b>Estúdio</b>
             </span>
@@ -227,20 +234,13 @@ export default function App() {
               {error}
             </p>
           )}
-          {access && !access.active ? (
-            <div className="client-welcome">
-              <h1>Acesso revogado</h1>
-              <p>
-                Entre em contato com o estúdio para esclarecer seu cadastro.
-              </p>
-            </div>
-          ) : !access ? (
+          {!access ? (
             <RegistrationPage
               user={user}
               onRegistered={setAccess}
-              returnTo={route.startsWith("/anamnese/") ? route : undefined}
+              returnTo={route.startsWith("/anamnese") ? route : undefined}
             />
-          ) : route.startsWith("/anamnese/") ? (
+          ) : route.startsWith("/anamnese") ? (
             <PublicAnamnese
               requestId={route.split("/")[2] || ""}
               user={user}
@@ -275,8 +275,27 @@ export default function App() {
   else if (parts[0] === "projetos" && parts[1])
     page = <ProjectDetail projectId={parts[1]} data={data} />;
   else if (parts[0] === "projetos") page = <ProjectsPage data={data} />;
-  else if (parts[0] === "anamneses")
-    page = <AnamnesesPage data={data} ownerUid={user.uid} />;
+  else if (parts[0] === "anamneses") page = <AnamnesesPage data={data} />;
+  else if (parts[0] === "anamnese")
+    page = (
+      <>
+        <PageTitle
+          eyebrow="LINK PÚBLICO"
+          title="Testar anamnese"
+          subtitle="A rota está funcionando, mas você está usando a conta proprietária."
+        />
+        <Section title="Entrar como cliente">
+          <p>
+            Para testar identificação, cadastro e preenchimento, saia da conta
+            administrativa e entre com outra conta Google. O app manterá este
+            mesmo link durante o teste.
+          </p>
+          <Button onClick={testAnamneseAsClient}>
+            Sair e testar como cliente
+          </Button>
+        </Section>
+      </>
+    );
   else if (parts[0] === "orcamentos" && parts[1])
     page = <QuoteDetail quoteId={parts[1]} data={data} />;
   else if (parts[0] === "orcamentos") page = <QuotesPage data={data} />;
@@ -298,7 +317,11 @@ export default function App() {
     <div className="app-shell">
       <aside className={mobileMenu ? "sidebar open" : "sidebar"}>
         <a className="brand" href="#/" onClick={() => setMobileMenu(false)}>
-          <span className="brand-symbol">✳</span>
+          <img
+            className="brand-mark brand-mark-inverse"
+            src={logoMark}
+            alt=""
+          />
           <span>
             Planetário <b>Estúdio</b>
           </span>
@@ -342,7 +365,9 @@ export default function App() {
           </button>
           <div className="topbar-context">
             Planetário Estúdio <span> / </span>{" "}
-            {nav.find(([path]) => route === path)?.[1] || "Atendimento"}
+            {nav.find(([path]) =>
+              path === "/" ? route === "/" : route.startsWith(path),
+            )?.[1] || "Atendimento"}
           </div>
           <div className="header-actions">
             <span className="account-label">{user.email}</span>

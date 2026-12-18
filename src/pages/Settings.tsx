@@ -117,11 +117,11 @@ export function SettingsPage({
           reais. O procedimento está no README.
         </p>
       </Section>
-      <Section title="Ativar cadastro e área do cliente">
+      <Section title="Sincronizar clientes existentes">
         <p>
-          Antes de compartilhar o link único, confira os cadastros existentes e
-          baixe o backup acima. A preparação cria uma visão segura de projetos e
-          pagamentos para cada cliente.
+          O cadastro público já fica disponível para qualquer conta Google. Use
+          esta ação apenas para criar os índices e as visões seguras de projetos
+          e pagamentos dos clientes que já existiam antes do portal.
         </p>
         <p>
           {data.clients.length} clientes ·{" "}
@@ -149,11 +149,11 @@ export function SettingsPage({
           </p>
         )}
         <Button onClick={activatePortal} disabled={!exported || preparing}>
-          {preparing ? "Preparando…" : "Preparar e ativar portal"}
+          {preparing ? "Sincronizando…" : "Sincronizar dados existentes"}
         </Button>
         {!exported && (
           <p className="request-meta">
-            Baixe o backup JSON nesta sessão para liberar a preparação.
+            Baixe o backup JSON nesta sessão para liberar a sincronização.
           </p>
         )}
         {portalReport && <p className="notice success">{portalReport}</p>}

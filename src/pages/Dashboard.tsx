@@ -12,6 +12,15 @@ export function Dashboard({ data }: { data: AdminData }) {
     )
     .sort((a, b) => a.startAt.localeCompare(b.startAt))
     .slice(0, 5);
+  const availableSlots = data.availabilitySlots
+    .filter(
+      (slot) =>
+        slot.active &&
+        slot.startAt >= new Date().toISOString() &&
+        slot.reservedCount < slot.capacity,
+    )
+    .sort((a, b) => a.startAt.localeCompare(b.startAt))
+    .slice(0, 5);
   const received = data.payments
     .filter((p) => !p.voidedAt && p.occurredAt?.startsWith(today()))
     .reduce((sum, p) => sum + p.signedAmountCents, 0);
@@ -54,6 +63,28 @@ export function Dashboard({ data }: { data: AdminData }) {
           <small>alertas de saldo e validade</small>
         </div>
       </div>
+      <Section
+        title="Horários disponíveis"
+        action={<a href="#/agenda">Gerenciar horários →</a>}
+      >
+        {availableSlots.length ? (
+          <div className="list">
+            {availableSlots.map((slot) => (
+              <a className="list-row" href="#/agenda" key={slot.id}>
+                <div>
+                  <strong>{dateTimeBR(slot.startAt)}</strong>
+                  <span>{slot.label || "Atendimento"}</span>
+                </div>
+                <Badge>
+                  {slot.capacity - slot.reservedCount} de {slot.capacity} vagas
+                </Badge>
+              </a>
+            ))}
+          </div>
+        ) : (
+          <Empty>Nenhum horário público com vagas.</Empty>
+        )}
+      </Section>
       <div className="two-col">
         <Section
           title="Próximos atendimentos"
@@ -89,9 +120,19 @@ export function Dashboard({ data }: { data: AdminData }) {
         </Section>
         <Section
           title="Pendências"
-          action={<a href="#/anamneses">Ver anamneses →</a>}
+          action={<a href="#/clientes">Ver clientes →</a>}
         >
           <div className="pending-list">
+            <p>
+              <strong>
+                {
+                  data.publicBookings.filter(
+                    (booking) => booking.status === "pendente",
+                  ).length
+                }
+              </strong>{" "}
+              solicitações de agendamento para confirmar
+            </p>
             <p>
               <strong>
                 {
@@ -102,7 +143,7 @@ export function Dashboard({ data }: { data: AdminData }) {
                   ).length
                 }
               </strong>{" "}
-              anamneses aguardando resposta
+              fichas iniciadas aguardando resposta
             </p>
             <p>
               <strong>

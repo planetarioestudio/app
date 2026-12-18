@@ -10,17 +10,13 @@ import {
   Section,
 } from "../components";
 import {
-  createAnamneseRequest,
   createFixedRecord,
-  createInitialAnamneseRequest,
-  editRecord,
   getAccess,
   getRecord,
-  linkClient,
   publishTemplate,
-  revokeClient,
   submitAnamnese,
 } from "../lib/data";
+import { createInitialRequest } from "../lib/portal";
 import { googleProvider } from "../lib/firebase";
 import { missingRequiredAnswer, visibleAnswers } from "../lib/domain";
 import type {
@@ -32,12 +28,10 @@ import type {
   FormTemplate,
 } from "../lib/types";
 import {
-  dateBR,
   dateTimeBR,
   errorMessage,
   escapeHtml,
   printDocument,
-  toIso,
 } from "../lib/utils";
 
 function submissionHtml(
@@ -374,237 +368,38 @@ function TemplateEditor({ data }: { data: AdminData }) {
   );
 }
 
-export function AnamnesesPage({
-  data,
-  ownerUid,
-}: {
-  data: AdminData;
-  ownerUid: string;
-}) {
-  const [linkUid, setLinkUid] = useState("");
-  const [clientId, setClientId] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  async function link(e: FormEvent) {
-    e.preventDefault();
-    const pending = data.pendingAccounts.find((p) => p.uid === linkUid);
-    if (!pending || !clientId) return;
-    if (
-      !window.confirm(
-        `Vincular ${pending.verifiedGoogleEmail} ao cadastro ${data.clients.find((c) => c.id === clientId)?.name}? Confira a conta com o cliente antes de continuar.`,
-      )
-    )
-      return;
-    setBusy(true);
-    setError("");
-    try {
-      await linkClient(
-        linkUid,
-        clientId,
-        pending.verifiedGoogleEmail,
-        ownerUid,
-      );
-      setLinkUid("");
-      setClientId("");
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+export function AnamnesesPage({ data }: { data: AdminData }) {
+  const [copied, setCopied] = useState(false);
+  async function copyPublicLink() {
+    await navigator.clipboard.writeText(
+      `${location.href.split("#")[0]}#/anamnese`,
+    );
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 2500);
   }
-  async function revoke(uid: string) {
-    if (!window.confirm("Revogar o acesso desta conta?")) return;
-    setBusy(true);
-    try {
-      await revokeClient(uid);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-  const unrevised = data.anamneseSubmissions.filter(
-    (s) => !data.anamneseReviews.some((r) => r.id === s.id),
-  );
   return (
     <>
       <PageTitle
-        eyebrow="ATENDIMENTO"
-        title="Anamneses"
-        subtitle="Controle o vínculo Google, modelos, solicitações e revisão das fichas."
+        eyebrow="CONFIGURAÇÃO"
+        title="Anamnese"
+        subtitle="Configure o formulário, os termos e o link que você envia às pessoas."
       />
       <div className="notice warning">
         Antes de receber respostas reais, valide perguntas, termos, retenção,
         menores e regras sanitárias locais. Login Google registra um aceite
         eletrônico, sem comprovar identidade civil por si só.
       </div>
-      <Section title="Link único de cadastro">
+      <Section title="Link público da anamnese">
         <p>
-          Compartilhe este link para a pessoa criar seu cadastro, preencher a
-          anamnese inicial e acompanhar seus projetos.
+          Este é o único link que você precisa compartilhar. A pessoa entra com
+          o Google; o sistema localiza o cliente pelo e-mail ou cria o cadastro
+          antes de abrir a anamnese.
         </p>
-        <Button
-          variant="secondary"
-          onClick={() =>
-            navigator.clipboard.writeText(
-              `${location.href.split("#")[0]}#/cadastro`,
-            )
-          }
-        >
-          Copiar link de cadastro
+        <Button variant="secondary" onClick={copyPublicLink}>
+          {copied ? "Link copiado" : "Copiar link da anamnese"}
         </Button>
       </Section>
       <TemplateEditor data={data} />
-      <div className="two-col">
-        <Section title="Contas aguardando vínculo">
-          {data.pendingAccounts.filter(
-            (p) => !data.clientAccess.some((a) => a.id === p.uid && a.active),
-          ).length ? (
-            <>
-              <div className="list">
-                {data.pendingAccounts
-                  .filter(
-                    (p) =>
-                      !data.clientAccess.some(
-                        (a) => a.id === p.uid && a.active,
-                      ),
-                  )
-                  .map((p) => (
-                    <div className="list-row" key={p.uid}>
-                      <div>
-                        <strong>{p.verifiedGoogleEmail}</strong>
-                        <span>UID: {p.uid}</span>
-                      </div>
-                      <Button variant="quiet" onClick={() => setLinkUid(p.uid)}>
-                        Vincular
-                      </Button>
-                    </div>
-                  ))}
-              </div>
-              {linkUid && (
-                <form onSubmit={link} className="form-grid">
-                  <p className="full">
-                    Conta:{" "}
-                    <strong>
-                      {
-                        data.pendingAccounts.find((p) => p.uid === linkUid)
-                          ?.verifiedGoogleEmail
-                      }
-                    </strong>
-                  </p>
-                  <Field label="Cliente conferido *">
-                    <select
-                      required
-                      value={clientId}
-                      onChange={(e) => setClientId(e.target.value)}
-                    >
-                      <option value="">Selecione</option>
-                      {data.clients.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                  <Button type="submit" disabled={busy}>
-                    Aprovar vínculo
-                  </Button>
-                </form>
-              )}
-            </>
-          ) : (
-            <Empty>Nenhuma conta pendente.</Empty>
-          )}
-        </Section>
-        <Section title="Contas vinculadas">
-          {data.clientAccess.length ? (
-            <div className="list">
-              {data.clientAccess.map((a) => (
-                <div className="list-row" key={a.id}>
-                  <div>
-                    <strong>
-                      {data.clients.find((c) => c.id === a.clientId)?.name ||
-                        "Cliente"}
-                    </strong>
-                    <span>
-                      {a.verifiedGoogleEmail} ·{" "}
-                      {a.active ? "ativo" : "revogado"}
-                    </span>
-                  </div>
-                  {a.active && (
-                    <Button
-                      variant="quiet"
-                      disabled={busy}
-                      onClick={() => revoke(a.id)}
-                    >
-                      Revogar
-                    </Button>
-                  )}
-                </div>
-              ))}
-            </div>
-          ) : (
-            <Empty>Nenhum vínculo aprovado.</Empty>
-          )}
-        </Section>
-      </div>
-      {error && <p className="notice error">{error}</p>}
-      <Section title="Fichas para revisar">
-        {unrevised.length ? (
-          <div className="list">
-            {unrevised.map((s) => (
-              <a
-                className="list-row"
-                href={`#/clientes/${s.clientId}/anamneses`}
-                key={s.id}
-              >
-                <div>
-                  <strong>
-                    {data.clients.find((c) => c.id === s.clientId)?.name ||
-                      "Cliente"}
-                  </strong>
-                  <span>Enviada em {dateTimeBR(s.signedAt)}</span>
-                </div>
-                <Badge>Pendente de revisão</Badge>
-              </a>
-            ))}
-          </div>
-        ) : (
-          <Empty>Nenhuma ficha aguardando revisão.</Empty>
-        )}
-      </Section>
-      <Section title="Solicitações">
-        {data.anamneseRequests.length ? (
-          <div className="list">
-            {data.anamneseRequests.map((r) => (
-              <a
-                className="list-row"
-                href={`#/clientes/${r.clientId}/anamneses`}
-                key={r.id}
-              >
-                <div>
-                  <strong>
-                    {data.clients.find((c) => c.id === r.clientId)?.name ||
-                      "Cliente"}
-                  </strong>
-                  <span>
-                    {r.kind === "initial"
-                      ? "Cadastro inicial · sem prazo"
-                      : `Prazo ${dateBR(r.expiresAt)}`}
-                  </span>
-                </div>
-                <Badge>
-                  {data.anamneseSubmissions.some((s) => s.id === r.id)
-                    ? "Respondida"
-                    : r.status}
-                </Badge>
-              </a>
-            ))}
-          </div>
-        ) : (
-          <Empty>Solicite uma anamnese no cadastro do cliente.</Empty>
-        )}
-      </Section>
     </>
   );
 }
@@ -619,56 +414,14 @@ export function ClientAnamnesePage({
   ownerUid: string;
 }) {
   const client = data.clients.find((c) => c.id === clientId);
-  const [projectId, setProjectId] = useState("");
-  const [kind, setKind] = useState<"project" | "initial">("project");
-  const [expiresAt, setExpiresAt] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [copied, setCopied] = useState("");
   if (!client) return <Empty>Cliente não encontrado.</Empty>;
-  const access = data.clientAccess.find(
-    (a) => a.clientId === clientId && a.active,
-  );
-  const latest = [...data.formTemplates].sort(
-    (a, b) => b.version - a.version,
-  )[0];
   const requests = data.anamneseRequests
     .filter((r) => r.clientId === clientId)
     .sort(
       (a, b) => (b.expiresAt?.toMillis() || 0) - (a.expiresAt?.toMillis() || 0),
     );
-  async function create(e: FormEvent) {
-    e.preventDefault();
-    if (!access || !latest) {
-      setError("Vincule a conta e publique o modelo primeiro.");
-      return;
-    }
-    setBusy(true);
-    setError("");
-    try {
-      const ref =
-        kind === "initial"
-          ? await createInitialAnamneseRequest(clientId, access.id, latest.id)
-          : await createAnamneseRequest({
-              clientId,
-              projectId,
-              assignedUid: access.id,
-              templateId: latest.id,
-              expiresAt: toIso(`${expiresAt}T23:59`),
-            });
-      setCopied(ref.id);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function copy(id: string) {
-    await navigator.clipboard.writeText(
-      `${location.href.split("#")[0]}#/anamnese/${id}`,
-    );
-    setCopied(id);
-  }
   async function review(id: string, outcome: string) {
     const note = window.prompt("Observação da revisão (opcional):") || "";
     setBusy(true);
@@ -686,14 +439,6 @@ export function ClientAnamnesePage({
       setBusy(false);
     }
   }
-  async function revoke(id: string) {
-    if (!window.confirm("Revogar esta solicitação?")) return;
-    try {
-      await editRecord("anamneseRequests", id, { status: "revogada" });
-    } catch (err) {
-      setError(errorMessage(err));
-    }
-  }
   return (
     <>
       <a className="back-link" href={`#/clientes/${clientId}`}>
@@ -701,94 +446,11 @@ export function ClientAnamnesePage({
       </a>
       <PageTitle
         eyebrow="FICHA DO CLIENTE"
-        title="Anamnese"
-        subtitle={`${client.name} · respostas e revisões preservadas por versão`}
+        title={`Anamnese de ${client.name}`}
+        subtitle="Respostas, termos aceitos e revisões preservados no perfil do cliente."
       />
-      <div className="two-col">
-        <Section title="Criar solicitação">
-          {!access && (
-            <p className="notice warning">
-              A conta Google deste cliente ainda não foi vinculada. Faça o
-              vínculo em <a href="#/anamneses">Anamneses</a>.
-            </p>
-          )}
-          {!latest && (
-            <p className="notice warning">
-              Publique um modelo de perguntas e termos antes de solicitar.
-            </p>
-          )}
-          <form className="form-grid" onSubmit={create}>
-            <Field label="Tipo de solicitação">
-              <select
-                value={kind}
-                onChange={(e) =>
-                  setKind(e.target.value as "project" | "initial")
-                }
-              >
-                <option value="project">Para um projeto</option>
-                <option value="initial">Inicial, sem projeto</option>
-              </select>
-            </Field>
-            {kind === "project" && (
-              <Field label="Projeto *">
-                <select
-                  required
-                  value={projectId}
-                  onChange={(e) => setProjectId(e.target.value)}
-                >
-                  <option value="">Selecione</option>
-                  {data.projects
-                    .filter((p) => p.clientId === clientId)
-                    .map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                </select>
-              </Field>
-            )}
-            {kind === "project" && (
-              <Field label="Válida até *">
-                <input
-                  required
-                  type="date"
-                  value={expiresAt}
-                  onChange={(e) => setExpiresAt(e.target.value)}
-                />
-              </Field>
-            )}
-            <Button type="submit" disabled={busy || !access || !latest}>
-              Criar link
-            </Button>
-          </form>
-          {copied && (
-            <p className="notice success">
-              Solicitação criada.{" "}
-              <Button variant="quiet" onClick={() => copy(copied)}>
-                Copiar link do cliente
-              </Button>
-            </p>
-          )}
-        </Section>
-        <Section title="Conta vinculada">
-          {access ? (
-            <div className="detail-lines">
-              <p>
-                <span>Email Google</span>
-                <strong>{access.verifiedGoogleEmail}</strong>
-              </p>
-              <p>
-                <span>UID</span>
-                <strong className="break">{access.id}</strong>
-              </p>
-            </div>
-          ) : (
-            <Empty>Sem conta vinculada.</Empty>
-          )}
-        </Section>
-      </div>
       {error && <p className="notice error">{error}</p>}
-      <Section title="Histórico">
+      <Section title="Histórico de fichas">
         {requests.length ? (
           <div className="list">
             {requests.map((r) => {
@@ -823,16 +485,6 @@ export function ClientAnamnesePage({
                     </Badge>
                   </div>
                   <div className="button-row">
-                    {!sub && r.status !== "revogada" && (
-                      <>
-                        <Button variant="quiet" onClick={() => copy(r.id)}>
-                          Copiar link
-                        </Button>
-                        <Button variant="quiet" onClick={() => revoke(r.id)}>
-                          Revogar
-                        </Button>
-                      </>
-                    )}
                     {sub && template && (
                       <Button
                         variant="secondary"
@@ -882,7 +534,10 @@ export function ClientAnamnesePage({
             })}
           </div>
         ) : (
-          <Empty>Nenhuma solicitação para este cliente.</Empty>
+          <Empty>
+            Nenhuma anamnese recebida. Envie o link público configurado na aba
+            Anamnese.
+          </Empty>
         )}
       </Section>
     </>
@@ -924,17 +579,23 @@ export function PublicAnamnese({
           setLoading(false);
           return;
         }
+        const resolvedRequestId =
+          requestId ||
+          (await createInitialRequest(user, currentAccess.clientId));
         const r = await getRecord<AnamneseRequest>(
           "anamneseRequests",
-          requestId,
+          resolvedRequestId,
         );
         if (!r)
           throw new Error(
-            "Solicitação indisponível. Confira o link ou contate o estúdio.",
+            "A anamnese está indisponível. Confira a configuração ou contate o estúdio.",
           );
         const [t, s] = await Promise.all([
           getRecord<FormTemplate>("formTemplates", r.templateId),
-          getRecord<AnamneseSubmission>("anamneseSubmissions", requestId),
+          getRecord<AnamneseSubmission>(
+            "anamneseSubmissions",
+            resolvedRequestId,
+          ),
         ]);
         if (cancelled) return;
         setRequest(r);
@@ -950,7 +611,7 @@ export function PublicAnamnese({
     return () => {
       cancelled = true;
     };
-  }, [requestId, user.uid, onAccessChange]);
+  }, [requestId, user, onAccessChange]);
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!request || !template || !procedureAccepted) return;
@@ -972,7 +633,10 @@ export function PublicAnamnese({
         imageUseAccepted,
       );
       setSubmission(
-        await getRecord<AnamneseSubmission>("anamneseSubmissions", requestId),
+        await getRecord<AnamneseSubmission>(
+          "anamneseSubmissions",
+          request.id,
+        ),
       );
     } catch (err) {
       setError(errorMessage(err));
@@ -981,16 +645,15 @@ export function PublicAnamnese({
     }
   }
   if (loading)
-    return <div className="client-welcome">Carregando sua solicitação…</div>;
+    return <div className="client-welcome">Preparando sua anamnese…</div>;
   if (!access?.active)
     return (
       <div className="client-welcome">
-        <span className="eyebrow">ACESSO PENDENTE</span>
-        <h1>Confirme sua conta com o estúdio</h1>
+        <span className="eyebrow">CADASTRO</span>
+        <h1>Não foi possível identificar seu perfil</h1>
         <p>
-          A conta <strong>{user.email}</strong> ainda não está vinculada ao seu
-          cadastro. Envie esse email ao estúdio e volte a abrir o link depois da
-          confirmação.
+          Entre novamente pelo link da anamnese ou fale com o estúdio para
+          conferir o cadastro da conta <strong>{user.email}</strong>.
         </p>
       </div>
     );
@@ -1004,7 +667,7 @@ export function PublicAnamnese({
   if (!request || !template)
     return (
       <div className="client-welcome">
-        Solicitação indisponível. Contate o estúdio.
+        Anamnese indisponível. Contate o estúdio.
       </div>
     );
   if (submission)

@@ -102,9 +102,6 @@ export async function registerClient(user: User, value: Registration) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value.birthDate) || value.birthDate > today())
     throw new Error("Informe uma data de nascimento válida.");
   const db = requireDb();
-  const settings = await getDoc(doc(db, "portalSettings", "current"));
-  if (!settings.exists() || settings.data().enabled !== true)
-    throw new Error("O cadastro público ainda está em preparação.");
   const indexRef = doc(db, "clientEmailIndex", await emailIndexId(email));
   const accessRef = doc(db, "clientAccess", user.uid);
   const fields = profileFields(value, email);
@@ -113,15 +110,20 @@ export async function registerClient(user: User, value: Registration) {
       tx.get(accessRef),
       tx.get(indexRef),
     ]);
-    if (access.exists() && !access.data().active)
-      throw new Error("Este acesso foi revogado. Contate o estúdio.");
-    if (access.exists())
+    if (access.exists()) {
+      if (access.data().active !== true)
+        tx.update(accessRef, {
+          active: true,
+          linkedAt: serverTimestamp(),
+          linkedBy: "self",
+        });
       return {
         id: user.uid,
         clientId: access.data().clientId,
         active: true,
         verifiedGoogleEmail: user.email,
       } as ClientAccess;
+    }
     const match =
       index.exists() &&
       index.data().status === "unique" &&
@@ -276,11 +278,7 @@ export async function createInitialRequest(user: User, clientId: string) {
       tx.get(settingsRef),
       tx.get(requestRef),
     ]);
-    if (
-      !settings.exists() ||
-      !settings.data().enabled ||
-      !settings.data().templateId
-    )
+    if (!settings.exists() || !settings.data().templateId)
       throw new Error("A anamnese inicial ainda não está disponível.");
     if (request.exists()) return requestRef.id;
     tx.set(requestRef, {

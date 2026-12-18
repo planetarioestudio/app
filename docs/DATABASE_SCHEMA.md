@@ -7,7 +7,7 @@ Modelo lógico de **um estúdio, um proprietário e clientes autenticados por Go
 | Coleção | Campos principais | Relações e observações |
 |---|---|---|
 | `settings/app` | nome do estúdio, fuso, moeda, horários, políticas, tema | documento único, dono define conteúdo |
-| `settings/owner` | uid, email, createdAt | bootstrap restrito ao Google verificado `planetariomkt@gmail.com`; UID fica fixo após a criação |
+| `settings/owner` | legado opcional | a autorização administrativa é determinada diretamente pelo e-mail Google verificado `planetariomkt@gmail.com` |
 | `clients/{id}` | name, birthDate opcional, phone, whatsapp, email, instagram, source, notes, active | um cliente tem vários projetos; busca por nome normalizado |
 | `projects/{id}` | clientId, name, description, style, bodyArea, estimatedSizeCm, colorMode, status, priceCents, estimatedMinutes, notes | referência ao cliente; preço acordado é fonte do saldo |
 | `sessions/{id}` | projectId, startAt, endAt, status, plannedMinutes, actualMinutes, realizedValueCents, notes | uma ou mais sessões por projeto; duração positiva |
@@ -19,14 +19,14 @@ Modelo lógico de **um estúdio, um proprietário e clientes autenticados por Go
 
 | Coleção | Campos principais | Escrita e vínculo |
 |---|---|---|
-| `pendingAccounts/{googleUid}` | uid, verifiedGoogleEmail, requestedAt | cliente Google cria **somente o próprio** pedido; sem acesso clínico |
-| `clientAccess/{googleUid}` | clientId, verifiedGoogleEmail, active, linkedAt, linkedBy | **somente proprietário** cria/revoga após conferir o cadastro; UID é chave, email é conferência adicional |
+| `clientEmailIndex/{sha256(email)}` | emailLower, clientId, status (`unique`/`ambiguous`), claimedUid | proprietário mantém; cliente só pode reivindicar o índice do próprio token Google quando for único |
+| `clientAccess/{googleUid}` | clientId, verifiedGoogleEmail, active, linkedAt, linkedBy | qualquer conta Google não administrativa cria em transação de índice único ou autocadastro; acessos legados inativos são reativados pela própria conta |
 | `formTemplates/{templateId}` | version, questions, questionIds, requiredQuestionIds, procedureTerm, imageConsentTerm, publishedAt | proprietário publica nova versão imutável; versão vigente é a maior publicada |
-| `anamneseRequests/{requestId}` | clientId, projectId, assignedUid, sessionId opcional, templateId, expiresAt, requestedAt, status (`criada`/`enviada`/`revogada`) | proprietário cria e envia link com ID aleatório após vínculo; respondida/revisada derivam de documentos relacionados |
+| `anamneseRequests/initial_{googleUid}` | clientId, projectId vazio, assignedUid, templateId, requestedAt, status (`enviada`) | cliente vinculado cria uma vez ao abrir o link único; o template vem de `portalSettings/current` |
 | `anamneseSubmissions/{requestId}` | clientId, projectId, requestId, googleUid, googleEmail, templateId/version, answers, procedureAccepted, imageUseAccepted, signedAt, authMethod, authTimeSeconds | cliente vinculado cria **uma vez**; respostas e aceite imutáveis; texto do termo vem do template imutável; `signedAt` = horário do servidor; autenticação recente registrada |
 | `anamneseReviews/{requestId}` | reviewerUid, reviewedAt, outcome, note | somente proprietário registra revisão; não altera a submissão |
 
-`requestId` identifica uma solicitação e uma submissão. O link **não é autorização por si só**: regras exigem Google verificado, `clientAccess/{uid}` ativo para o `clientId` solicitado, solicitação válida e campos coerentes. Email digitado no formulário nunca determina vínculo. Cliente não lê `clients`, outros pedidos, finanças ou anamnese alheia; recebe apenas a versão aplicável e sua própria submissão. Uma correção requer nova solicitação/revisão, mantendo a anterior.
+`requestId` identifica uma solicitação e uma submissão, mas não aparece no link público principal. O link **não é autorização por si só**: regras exigem Google verificado, `clientAccess/{uid}` ativo, solicitação determinística própria e campos coerentes. Email digitado no formulário nunca determina vínculo. Cliente não lê outros cadastros ou anamneses; recebe apenas a versão aplicável e sua própria submissão.
 
 `quotes.items` é uma lista curta de itens, sem coleção separada. Não guardar resumo financeiro em `projects`, pois `priceCents - soma(payments)` é calculável; se o volume exigir agregados no futuro, incluir mecanismo e testes de conciliação. A busca de nomes pode usar `searchName` normalizado, sem serviço externo.
 
@@ -70,7 +70,7 @@ O desenho representa referências por ID, **não foreign keys**. Na exclusão, a
 - Consultas: clientes por `searchName`; projetos por `clientId`/status; sessões por intervalo `startAt`; orçamentos e pagamentos por `projectId`; entradas por data; lotes por produto/validade; movimentos por produto/sessão. Criar somente índices compostos solicitados pelo Firebase para essas telas, versionando `firestore.indexes.json`.
 - Validar no formulário e em regras: tipos, tamanho máximo de texto, valores não negativos, início antes do fim, listas curtas, campos permitidos e autor autenticado. Firestore Rules não são substituto de uma API com lógica de negócio; o MVP de conta única aceita essa limitação.
 - Criação de projeto requer cliente existente; criação de sessão/orçamento/pagamento requer projeto existente. Implementar validações na operação e, quando possível, nas regras com `exists()` sem consultas amplas.
-- Somente proprietário lista pedidos pendentes e cria `clientAccess`. Cliente faz `get` de um pedido pelo ID recebido e submete se o `clientId` vinculado ao UID corresponder. As regras validam provedor Google, email verificado, vínculo ativo, versão, prazo e `signedAt == request.time`; cliente não atualiza nem apaga submissão. Revisão é registro administrativo separado.
+- Somente o proprietário lista todos os registros. O cliente pode criar o próprio acesso apenas junto da reivindicação de um e-mail único ou do autocadastro, criar `initial_{uid}` com o modelo vigente e submeter se o `clientId` vinculado corresponder. As regras validam provedor Google, email verificado, vínculo ativo, versão e `signedAt == request.time`; cliente não atualiza nem apaga submissão. Revisão é registro administrativo separado.
 - Reagendamento e mudanças de status preservam evento em `history` curto no documento ou coleção `events` se crescer. Orçamentos enviados têm novas versões em documentos novos. Devolução cria novo `payment` negativo ligado ao original; lançamento inserido por engano é marcado como anulado com motivo, sem alterar o caixa histórico se nunca houve movimento real.
 - Transação para `products.quantity` + `stockLots.quantity` + `stockMovements`; conferir saldo não negativo e validade antes de consumir. Documento de movimento usa ID de operação estável para evitar duplicação por clique duplo. Transações falham offline; mostrar falha, não sucesso provisório. Ver [transações Firestore](https://firebase.google.com/docs/firestore/manage-data/transactions).
 
