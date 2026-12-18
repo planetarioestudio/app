@@ -6,13 +6,7 @@ import {
   type User,
 } from "firebase/auth";
 import { doc, onSnapshot } from "firebase/firestore";
-import {
-  auth,
-  configured,
-  googleProvider,
-  ownerEmail,
-  requireDb,
-} from "./lib/firebase";
+import { auth, configured, googleProvider, requireDb } from "./lib/firebase";
 import {
   emptyAdminData,
   getAccess,
@@ -203,7 +197,6 @@ export default function App() {
               {error}
             </p>
           )}
-          <small>Conta proprietária prevista: {ownerEmail}</small>
         </div>
       </div>
     );
@@ -281,17 +274,17 @@ export default function App() {
       <>
         <PageTitle
           eyebrow="LINK PÚBLICO"
-          title="Testar anamnese"
-          subtitle="A rota está funcionando, mas você está usando a conta proprietária."
+          title="Anamnese"
+          subtitle="Este link é destinado ao acesso dos clientes."
         />
-        <Section title="Entrar como cliente">
+        <Section title="Acessar como cliente">
           <p>
-            Para testar identificação, cadastro e preenchimento, saia da conta
-            administrativa e entre com outra conta Google. O app manterá este
-            mesmo link durante o teste.
+            Para preencher a anamnese, saia da conta administrativa e entre com
+            a conta Google do cliente. O mesmo link será mantido após a troca de
+            conta.
           </p>
           <Button onClick={testAnamneseAsClient}>
-            Sair e testar como cliente
+            Sair e continuar como cliente
           </Button>
         </Section>
       </>

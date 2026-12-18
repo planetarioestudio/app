@@ -16,7 +16,7 @@ import {
   publishTemplate,
   submitAnamnese,
 } from "../lib/data";
-import { createInitialRequest } from "../lib/portal";
+import { createInitialRequest, preparePortal } from "../lib/portal";
 import { googleProvider } from "../lib/firebase";
 import { missingRequiredAnswer, visibleAnswers } from "../lib/domain";
 import type {
@@ -39,7 +39,7 @@ function submissionHtml(
   template: FormTemplate,
   clientName: string,
 ) {
-  return `<h1>Planetário Estúdio</h1><h2>Anamnese e aceite eletrônico</h2><p><strong>Cliente:</strong> ${escapeHtml(clientName)}<br><strong>Conta Google:</strong> ${escapeHtml(sub.googleEmail)}<br><strong>UID:</strong> ${escapeHtml(sub.googleUid)}<br><strong>Protocolo:</strong> ${escapeHtml(sub.requestId)}<br><strong>Autenticação Google:</strong> ${dateTimeBR(new Date(sub.authTimeSeconds * 1000).toISOString())}<br><strong>Envio:</strong> ${dateTimeBR(sub.signedAt)}</p><hr><h3>Respostas</h3>${template.questions.map((q) => `<p><strong>${escapeHtml(q.label)}</strong><br>${escapeHtml(sub.answers[q.id] || "Sem resposta")}</p>${q.followUp && sub.answers[q.id] === q.followUp.when ? `<p><strong>${escapeHtml(q.followUp.label)}</strong><br>${escapeHtml(sub.answers[q.followUp.id] || "Sem resposta")}</p>` : ""}`).join("")}<hr><h3>Termo do procedimento · versão ${template.version}</h3><p>${escapeHtml(template.procedureTerm).replace(/\n/g, "<br>")}</p><p><strong>Aceite explícito:</strong> ${sub.procedureAccepted ? "Sim" : "Não"}</p><h3>Uso de imagem</h3><p>${escapeHtml(template.imageConsentTerm).replace(/\n/g, "<br>")}</p><p><strong>Autorizou:</strong> ${sub.imageUseAccepted ? "Sim" : "Não"}</p><hr><p>Registro associado a uma conta Google autenticada. A adequação jurídica do termo e da forma de aceite deve ser avaliada antes do uso real.</p>`;
+  return `<h1>Planetário Estúdio</h1><h2>Anamnese e aceite eletrônico</h2><p><strong>Cliente:</strong> ${escapeHtml(clientName)}<br><strong>Conta Google:</strong> ${escapeHtml(sub.googleEmail)}<br><strong>UID:</strong> ${escapeHtml(sub.googleUid)}<br><strong>Protocolo:</strong> ${escapeHtml(sub.requestId)}<br><strong>Autenticação Google:</strong> ${dateTimeBR(new Date(sub.authTimeSeconds * 1000).toISOString())}<br><strong>Envio:</strong> ${dateTimeBR(sub.signedAt)}</p><hr><h3>Respostas</h3>${template.questions.map((q) => `<p><strong>${escapeHtml(q.label)}</strong><br>${escapeHtml(sub.answers[q.id] || "Sem resposta")}</p>${q.followUp && sub.answers[q.id] === q.followUp.when ? `<p><strong>${escapeHtml(q.followUp.label)}</strong><br>${escapeHtml(sub.answers[q.followUp.id] || "Sem resposta")}</p>` : ""}`).join("")}<hr><h3>Termo do procedimento · versão ${template.version}</h3><p>${escapeHtml(template.procedureTerm).replace(/\n/g, "<br>")}</p><p><strong>Aceite explícito:</strong> ${sub.procedureAccepted ? "Sim" : "Não"}</p><h3>Uso de imagem</h3><p>${escapeHtml(template.imageConsentTerm).replace(/\n/g, "<br>")}</p><p><strong>Autorizou:</strong> ${sub.imageUseAccepted ? "Sim" : "Não"}</p><hr><p>Registro associado a uma conta Google autenticada.</p>`;
 }
 
 function TemplateEditor({ data }: { data: AdminData }) {
@@ -149,8 +149,8 @@ function TemplateEditor({ data }: { data: AdminData }) {
         </p>
       ) : (
         <Empty>
-          Nenhum modelo publicado. Revise o conteúdo jurídico e sanitário antes
-          de coletar respostas reais.
+          Nenhum modelo publicado. Crie a anamnese para disponibilizar o
+          formulário aos clientes.
         </Empty>
       )}
       {open && (
@@ -352,9 +352,8 @@ function TemplateEditor({ data }: { data: AdminData }) {
               checked={reviewed}
               onChange={(e) => setReviewed(e.target.checked)}
             />{" "}
-            Revisei este texto e estas perguntas. Para testes, usarei apenas
-            dados fictícios; antes de atender clientes reais, validarei o
-            conteúdo jurídico e sanitário.
+            Revisei este texto e estas perguntas e confirmo que o conteúdo está
+            pronto para publicação.
           </label>
           {error && <p className="notice error">{error}</p>}
           <FormActions
@@ -370,12 +369,23 @@ function TemplateEditor({ data }: { data: AdminData }) {
 
 export function AnamnesesPage({ data }: { data: AdminData }) {
   const [copied, setCopied] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const [copyError, setCopyError] = useState("");
   async function copyPublicLink() {
-    await navigator.clipboard.writeText(
-      `${location.href.split("#")[0]}#/anamnese`,
-    );
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 2500);
+    setCopying(true);
+    setCopyError("");
+    try {
+      await preparePortal(data);
+      await navigator.clipboard.writeText(
+        `${location.href.split("#")[0]}#/anamnese`,
+      );
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2500);
+    } catch (err) {
+      setCopyError(errorMessage(err));
+    } finally {
+      setCopying(false);
+    }
   }
   return (
     <>
@@ -384,20 +394,20 @@ export function AnamnesesPage({ data }: { data: AdminData }) {
         title="Anamnese"
         subtitle="Configure o formulário, os termos e o link que você envia às pessoas."
       />
-      <div className="notice warning">
-        Antes de receber respostas reais, valide perguntas, termos, retenção,
-        menores e regras sanitárias locais. Login Google registra um aceite
-        eletrônico, sem comprovar identidade civil por si só.
-      </div>
       <Section title="Link público da anamnese">
         <p>
           Este é o único link que você precisa compartilhar. A pessoa entra com
           o Google; o sistema localiza o cliente pelo e-mail ou cria o cadastro
           antes de abrir a anamnese.
         </p>
-        <Button variant="secondary" onClick={copyPublicLink}>
-          {copied ? "Link copiado" : "Copiar link da anamnese"}
+        <Button variant="secondary" onClick={copyPublicLink} disabled={copying}>
+          {copying
+            ? "Preparando link…"
+            : copied
+              ? "Link copiado"
+              : "Copiar link da anamnese"}
         </Button>
+        {copyError && <p className="notice error">{copyError}</p>}
       </Section>
       <TemplateEditor data={data} />
     </>

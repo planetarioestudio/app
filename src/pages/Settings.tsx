@@ -112,9 +112,8 @@ export function SettingsPage({
           </p>
         )}
         <p>
-          A restauração exige uma ferramenta administrativa local e deve ser
-          ensaiada em um projeto Firebase isolado antes de atender clientes
-          reais. O procedimento está no README.
+          A restauração exige uma ferramenta administrativa local. O
+          procedimento está documentado no README.
         </p>
       </Section>
       <Section title="Sincronizar clientes existentes">

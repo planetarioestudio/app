@@ -326,17 +326,36 @@ export async function preparePortal(data: AdminData) {
       await updateDoc(profileRef, { initialSignedAt: signed.signedAt });
     }
   }
+  let ambiguousEmails = 0;
   for (const [email, clients] of groups) {
     const indexRef = doc(db, "clientEmailIndex", await emailIndexId(email));
-    const linked = data.clientAccess.filter(
-      (item) => item.clientId === clients[0]?.id,
+    const clientIds = new Set(clients.map((client) => client.id));
+    const linked = data.clientAccess.filter((item) =>
+      clientIds.has(item.clientId),
     );
-    const unique = clients.length === 1 && linked.length <= 1;
+    const existingClients = clients.filter(
+      (client) => client.source !== "autocadastro",
+    );
+    const canonical =
+      clients.length === 1
+        ? clients[0]
+        : existingClients.length === 1
+          ? existingClients[0]
+          : null;
+    const unique = !!canonical && linked.length <= 1;
+    const claimedUid = unique && linked.length === 1 ? linked[0]!.id : "";
+    if (!unique) ambiguousEmails += 1;
+    if (unique && linked.length === 1 && linked[0]!.clientId !== canonical.id)
+      await updateDoc(doc(db, "clientAccess", linked[0]!.id), {
+        clientId: canonical.id,
+        linkedAt: serverTimestamp(),
+        linkedBy: "owner",
+      });
     await setDoc(indexRef, {
       emailLower: email,
-      clientId: unique ? clients[0]!.id : "",
+      clientId: unique ? canonical.id : "",
       status: unique ? "unique" : "ambiguous",
-      claimedUid: unique && linked.length === 1 ? linked[0]!.id : "",
+      claimedUid,
     });
   }
   const batchSize = 150;
@@ -379,8 +398,6 @@ export async function preparePortal(data: AdminData) {
     clients: data.clients.length,
     projects: data.projects.length,
     payments: data.payments.length,
-    ambiguousEmails: [...groups.values()].filter(
-      (clients) => clients.length > 1,
-    ).length,
+    ambiguousEmails,
   };
 }

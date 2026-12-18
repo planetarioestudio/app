@@ -334,6 +334,7 @@ describe("isolamento do estúdio e anamnese", () => {
     });
     await assertSucceeds(batch.commit());
     await assertSucceeds(getDoc(doc(a, "clientPortal", "a-uid")));
+    await assertSucceeds(getDoc(doc(a, "anamneseRequests", "initial_a-uid")));
     await assertFails(getDoc(doc(b, "clientPortal", "a-uid")));
     await assertFails(getDoc(doc(a, "clients", "a-uid")));
     await assertFails(

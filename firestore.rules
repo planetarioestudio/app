@@ -269,9 +269,9 @@ service cloud.firestore {
       allow update, delete: if false;
     }
     match /anamneseRequests/{id} {
-      allow get: if owner() || (linked()
-        && resource.data.assignedUid == request.auth.uid
-        && linkedTo(resource.data.clientId));
+      allow get: if owner() || ownRequest(id)
+        || (linked() && id == 'initial_' + request.auth.uid
+          && !exists(requestPath(id)));
       allow list: if owner() || (linked()
         && resource.data.assignedUid == request.auth.uid
         && linkedTo(resource.data.clientId));
