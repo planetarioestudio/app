@@ -8,7 +8,7 @@ import {
   PageTitle,
   Section,
 } from "../components";
-import { createRecord, editRecord } from "../lib/data";
+import { createRecord, deleteClient, editRecord } from "../lib/data";
 import type { AdminData, Client } from "../lib/types";
 import {
   brl,
@@ -258,6 +258,26 @@ export function ClientDetail({
       setBusy(false);
     }
   }
+  async function removeClient() {
+    const target = client;
+    if (!target) return;
+    if (
+      !window.confirm(
+        `Excluir permanentemente o cadastro de ${target.name}? Esta ação não pode ser desfeita.`,
+      )
+    )
+      return;
+    setBusy(true);
+    setError("");
+    try {
+      await deleteClient(target, data);
+      location.hash = "#/clientes";
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <>
       <a className="back-link" href="#/clientes">
@@ -268,15 +288,20 @@ export function ClientDetail({
         title={client.name}
         subtitle={client.phone || client.email || "Sem contato informado"}
         action={
-          <Button
-            variant="secondary"
-            onClick={() => {
-              setDraft(client);
-              setEditing(true);
-            }}
-          >
-            Editar cadastro
-          </Button>
+          <div className="button-row">
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setDraft(client);
+                setEditing(true);
+              }}
+            >
+              Editar cadastro
+            </Button>
+            <Button variant="danger" disabled={busy} onClick={removeClient}>
+              Excluir cliente
+            </Button>
+          </div>
         }
       />
       <div className="stats-grid compact">

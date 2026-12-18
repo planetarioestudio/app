@@ -3,6 +3,7 @@ import {
   collection,
   doc,
   getDoc,
+  getDocs,
   onSnapshot,
   query,
   runTransaction,
@@ -217,6 +218,87 @@ export async function createRecord(name: keyof AdminData, data: DocumentData) {
   }
   await setDoc(ref, record);
   return ref;
+}
+
+export async function deleteClient(client: Client, data: AdminData) {
+  const db = requireDb();
+  const accessSnapshot = await getDocs(collection(db, "clientAccess"));
+  const currentAccess = accessSnapshot.docs.map(
+    (item) => ({ id: item.id, ...item.data() }) as ClientAccess,
+  );
+  const projects = data.projects.filter((item) => item.clientId === client.id);
+  const requests = data.anamneseRequests.filter(
+    (item) => item.clientId === client.id,
+  );
+  const submissions = data.anamneseSubmissions.filter(
+    (item) => item.clientId === client.id,
+  );
+  if (projects.length || requests.length || submissions.length)
+    throw new Error(
+      "Este cliente possui projetos ou anamneses vinculadas e não pode ser excluído. Arquive o cadastro para preservar o histórico.",
+    );
+
+  const email = normalizeEmail(client.email || "");
+  const sameEmail = email
+    ? data.clients.filter(
+        (item) =>
+          item.id !== client.id && normalizeEmail(item.email || "") === email,
+      )
+    : [];
+  const preferred = sameEmail.filter((item) => item.source !== "autocadastro");
+  const canonical =
+    sameEmail.length === 1
+      ? sameEmail[0]
+      : preferred.length === 1
+        ? preferred[0]
+        : null;
+  const linkedAccess = currentAccess.filter(
+    (item) => item.clientId === client.id,
+  );
+  if (linkedAccess.length && !canonical)
+    throw new Error(
+      "Este cadastro está vinculado a uma conta Google. Mantenha-o arquivado ou corrija os cadastros com o mesmo e-mail antes de excluir.",
+    );
+
+  const [portalProjects, portalPayments] = await Promise.all([
+    getDocs(collection(db, "clientPortal", client.id, "projects")),
+    getDocs(collection(db, "clientPortal", client.id, "payments")),
+  ]);
+  const batch = writeBatch(db);
+  portalProjects.docs.forEach((item) => batch.delete(item.ref));
+  portalPayments.docs.forEach((item) => batch.delete(item.ref));
+  batch.delete(doc(db, "clientPortal", client.id));
+  batch.delete(doc(db, "clients", client.id));
+
+  for (const access of linkedAccess)
+    batch.update(doc(db, "clientAccess", access.id), {
+      clientId: canonical!.id,
+      linkedAt: serverTimestamp(),
+      linkedBy: "owner",
+    });
+
+  if (email) {
+    const indexRef = doc(db, "clientEmailIndex", await emailIndexId(email));
+    if (!sameEmail.length) batch.delete(indexRef);
+    else if (canonical)
+      batch.set(indexRef, {
+        emailLower: email,
+        clientId: canonical.id,
+        status: "unique",
+        claimedUid:
+          linkedAccess[0]?.id ||
+          currentAccess.find((item) => item.clientId === canonical.id)?.id ||
+          "",
+      });
+    else
+      batch.set(indexRef, {
+        emailLower: email,
+        clientId: "",
+        status: "ambiguous",
+        claimedUid: "",
+      });
+  }
+  await batch.commit();
 }
 
 export function watchAvailableSlots(
