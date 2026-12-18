@@ -263,7 +263,7 @@ export function ClientDetail({
     if (!target) return;
     if (
       !window.confirm(
-        `Excluir permanentemente o cadastro de ${target.name}? Esta ação não pode ser desfeita.`,
+        `Excluir permanentemente ${target.name} e todos os projetos, agendamentos, valores e anamneses vinculados? Esta ação não pode ser desfeita.`,
       )
     )
       return;

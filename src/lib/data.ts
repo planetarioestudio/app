@@ -1,6 +1,7 @@
 import { getIdTokenResult, type User } from "firebase/auth";
 import {
   collection,
+  collectionGroup,
   doc,
   getDoc,
   getDocs,
@@ -12,6 +13,7 @@ import {
   updateDoc,
   writeBatch,
   type DocumentData,
+  type DocumentReference,
   type Firestore,
   type Unsubscribe,
   where,
@@ -220,23 +222,118 @@ export async function createRecord(name: keyof AdminData, data: DocumentData) {
   return ref;
 }
 
+type AnyRef = DocumentReference<DocumentData>;
+
+function addRef(refs: Map<string, AnyRef>, ref: AnyRef) {
+  refs.set(ref.path, ref);
+}
+
+async function deleteRefs(refs: Iterable<AnyRef>) {
+  const db = requireDb();
+  const list = [...refs];
+  for (let offset = 0; offset < list.length; offset += 400) {
+    const batch = writeBatch(db);
+    list.slice(offset, offset + 400).forEach((ref) => batch.delete(ref));
+    await batch.commit();
+  }
+}
+
+function projectDeletionRefs(
+  project: Project,
+  data: AdminData,
+  refs: Map<string, AnyRef>,
+) {
+  const db = requireDb();
+  const sessions = data.sessions.filter(
+    (item) => item.projectId === project.id,
+  );
+  const payments = data.payments.filter(
+    (item) => item.projectId === project.id,
+  );
+  const requests = data.anamneseRequests.filter(
+    (item) => item.projectId === project.id,
+  );
+  const submissions = data.anamneseSubmissions.filter(
+    (item) => item.projectId === project.id,
+  );
+  const anamneseIds = new Set([
+    ...requests.map((item) => item.id),
+    ...submissions.map((item) => item.id),
+  ]);
+  const sessionIds = new Set(sessions.map((item) => item.id));
+
+  addRef(refs, doc(db, "projects", project.id));
+  addRef(
+    refs,
+    doc(db, "clientPortal", project.clientId, "projects", project.id),
+  );
+  sessions.forEach((item) => addRef(refs, doc(db, "sessions", item.id)));
+  data.stockMovements
+    .filter((item) => sessionIds.has(item.sessionId))
+    .forEach((item) => addRef(refs, doc(db, "stockMovements", item.id)));
+  data.quotes
+    .filter((item) => item.projectId === project.id)
+    .forEach((item) => addRef(refs, doc(db, "quotes", item.id)));
+  payments.forEach((item) => {
+    addRef(refs, doc(db, "payments", item.id));
+    addRef(
+      refs,
+      doc(db, "clientPortal", project.clientId, "payments", item.id),
+    );
+  });
+  data.expenses
+    .filter((item) => item.projectId === project.id)
+    .forEach((item) => addRef(refs, doc(db, "expenses", item.id)));
+  requests.forEach((item) =>
+    addRef(refs, doc(db, "anamneseRequests", item.id)),
+  );
+  submissions.forEach((item) =>
+    addRef(refs, doc(db, "anamneseSubmissions", item.id)),
+  );
+  data.anamneseReviews
+    .filter((item) => anamneseIds.has(item.id))
+    .forEach((item) => addRef(refs, doc(db, "anamneseReviews", item.id)));
+}
+
 export async function deleteClient(client: Client, data: AdminData) {
   const db = requireDb();
-  const accessSnapshot = await getDocs(collection(db, "clientAccess"));
-  const currentAccess = accessSnapshot.docs.map(
-    (item) => ({ id: item.id, ...item.data() }) as ClientAccess,
-  );
-  const projects = data.projects.filter((item) => item.clientId === client.id);
+  const refs = new Map<string, AnyRef>();
+  data.projects
+    .filter((item) => item.clientId === client.id)
+    .forEach((project) => projectDeletionRefs(project, data, refs));
+
   const requests = data.anamneseRequests.filter(
     (item) => item.clientId === client.id,
   );
   const submissions = data.anamneseSubmissions.filter(
     (item) => item.clientId === client.id,
   );
-  if (projects.length || requests.length || submissions.length)
-    throw new Error(
-      "Este cliente possui projetos ou anamneses vinculadas e não pode ser excluído. Arquive o cadastro para preservar o histórico.",
-    );
+  const anamneseIds = new Set([
+    ...requests.map((item) => item.id),
+    ...submissions.map((item) => item.id),
+  ]);
+  requests.forEach((item) =>
+    addRef(refs, doc(db, "anamneseRequests", item.id)),
+  );
+  submissions.forEach((item) =>
+    addRef(refs, doc(db, "anamneseSubmissions", item.id)),
+  );
+  data.anamneseReviews
+    .filter((item) => anamneseIds.has(item.id))
+    .forEach((item) => addRef(refs, doc(db, "anamneseReviews", item.id)));
+
+  const [accessSnapshot, portalProjects, portalPayments] = await Promise.all([
+    getDocs(collection(db, "clientAccess")),
+    getDocs(collection(db, "clientPortal", client.id, "projects")),
+    getDocs(collection(db, "clientPortal", client.id, "payments")),
+  ]);
+  const currentAccess = accessSnapshot.docs.map(
+    (item) => ({ id: item.id, ...item.data() }) as ClientAccess,
+  );
+  portalProjects.docs.forEach((item) => addRef(refs, item.ref));
+  portalPayments.docs.forEach((item) => addRef(refs, item.ref));
+  addRef(refs, doc(db, "clientPortal", client.id));
+  addRef(refs, doc(db, "clients", client.id));
 
   const email = normalizeEmail(client.email || "");
   const sameEmail = email
@@ -255,33 +352,30 @@ export async function deleteClient(client: Client, data: AdminData) {
   const linkedAccess = currentAccess.filter(
     (item) => item.clientId === client.id,
   );
-  if (linkedAccess.length && !canonical)
-    throw new Error(
-      "Este cadastro está vinculado a uma conta Google. Mantenha-o arquivado ou corrija os cadastros com o mesmo e-mail antes de excluir.",
+  if (!canonical)
+    linkedAccess.forEach((item) =>
+      addRef(refs, doc(db, "clientAccess", item.id)),
     );
 
-  const [portalProjects, portalPayments] = await Promise.all([
-    getDocs(collection(db, "clientPortal", client.id, "projects")),
-    getDocs(collection(db, "clientPortal", client.id, "payments")),
-  ]);
-  const batch = writeBatch(db);
-  portalProjects.docs.forEach((item) => batch.delete(item.ref));
-  portalPayments.docs.forEach((item) => batch.delete(item.ref));
-  batch.delete(doc(db, "clientPortal", client.id));
-  batch.delete(doc(db, "clients", client.id));
+  await deleteRefs(refs.values());
 
-  for (const access of linkedAccess)
-    batch.update(doc(db, "clientAccess", access.id), {
-      clientId: canonical!.id,
-      linkedAt: serverTimestamp(),
-      linkedBy: "owner",
+  const finalBatch = writeBatch(db);
+  let finalWrites = 0;
+  if (canonical)
+    linkedAccess.forEach((item) => {
+      finalBatch.update(doc(db, "clientAccess", item.id), {
+        clientId: canonical.id,
+        linkedAt: serverTimestamp(),
+        linkedBy: "owner",
+      });
+      finalWrites += 1;
     });
-
   if (email) {
     const indexRef = doc(db, "clientEmailIndex", await emailIndexId(email));
-    if (!sameEmail.length) batch.delete(indexRef);
+    finalWrites += 1;
+    if (!sameEmail.length) finalBatch.delete(indexRef);
     else if (canonical)
-      batch.set(indexRef, {
+      finalBatch.set(indexRef, {
         emailLower: email,
         clientId: canonical.id,
         status: "unique",
@@ -291,37 +385,42 @@ export async function deleteClient(client: Client, data: AdminData) {
           "",
       });
     else
-      batch.set(indexRef, {
+      finalBatch.set(indexRef, {
         emailLower: email,
         clientId: "",
         status: "ambiguous",
         claimedUid: "",
       });
   }
-  await batch.commit();
+  if (finalWrites) await finalBatch.commit();
 }
 
 export async function deleteProject(project: Project, data: AdminData) {
-  const dependencies = [
-    ...data.sessions.filter((item) => item.projectId === project.id),
-    ...data.quotes.filter((item) => item.projectId === project.id),
-    ...data.payments.filter((item) => item.projectId === project.id),
-    ...data.expenses.filter((item) => item.projectId === project.id),
-    ...data.anamneseRequests.filter((item) => item.projectId === project.id),
-    ...data.anamneseSubmissions.filter((item) => item.projectId === project.id),
-  ];
-  if (dependencies.length)
-    throw new Error(
-      "Este projeto possui sessões, valores, orçamentos ou anamneses vinculadas e não pode ser excluído. Altere o status para cancelado para preservar o histórico.",
-    );
+  const refs = new Map<string, AnyRef>();
+  projectDeletionRefs(project, data, refs);
+  await deleteRefs(refs.values());
+}
 
+export async function resetStudioData() {
   const db = requireDb();
-  const batch = writeBatch(db);
-  batch.delete(doc(db, "projects", project.id));
-  batch.delete(
-    doc(db, "clientPortal", project.clientId, "projects", project.id),
+  const topLevelCollections = [
+    ...collectionNames,
+    "clientEmailIndex",
+    "clientPortal",
+    "portalSettings",
+    "settings",
+  ];
+  const snapshots = await Promise.all([
+    ...topLevelCollections.map((name) => getDocs(collection(db, name))),
+    getDocs(collectionGroup(db, "projects")),
+    getDocs(collectionGroup(db, "payments")),
+  ]);
+  const refs = new Map<string, AnyRef>();
+  snapshots.forEach((snapshot) =>
+    snapshot.docs.forEach((item) => addRef(refs, item.ref)),
   );
-  await batch.commit();
+  await deleteRefs(refs.values());
+  return refs.size;
 }
 
 export function watchAvailableSlots(

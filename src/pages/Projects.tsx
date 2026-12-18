@@ -283,7 +283,7 @@ export function ProjectDetail({
     if (!target) return;
     if (
       !window.confirm(
-        `Excluir permanentemente o projeto ${target.name}? Esta ação não pode ser desfeita.`,
+        `Excluir permanentemente o projeto ${target.name} e todas as sessões, valores, orçamentos e anamneses vinculados? Esta ação não pode ser desfeita.`,
       )
     )
       return;

@@ -6,6 +6,7 @@ import { requireDb } from "../lib/firebase";
 import { download } from "../lib/utils";
 import { normalizeEmail, preparePortal } from "../lib/portal";
 import { errorMessage } from "../lib/utils";
+import { resetStudioData } from "../lib/data";
 
 export function SettingsPage({
   data,
@@ -22,6 +23,9 @@ export function SettingsPage({
   const [preparing, setPreparing] = useState(false);
   const [portalReport, setPortalReport] = useState("");
   const [portalError, setPortalError] = useState("");
+  const [resetting, setResetting] = useState(false);
+  const [resetMessage, setResetMessage] = useState("");
+  const [resetError, setResetError] = useState("");
   const emails = data.clients
     .map((client) => normalizeEmail(client.email || ""))
     .filter(Boolean);
@@ -56,6 +60,35 @@ export function SettingsPage({
       "application/json",
     );
     setExported(true);
+  }
+  async function resetAccount() {
+    setResetMessage("");
+    setResetError("");
+    const phrase = window.prompt(
+      'Esta ação apaga permanentemente todos os dados do app. Digite "RESETAR CONTA" para continuar.',
+    );
+    if (phrase?.trim().toUpperCase() !== "RESETAR CONTA") {
+      if (phrase !== null)
+        setResetError("Confirmação incorreta. Nada foi apagado.");
+      return;
+    }
+    if (
+      !window.confirm(
+        "Última confirmação: excluir clientes, projetos, agenda, financeiro, estoque, formulários e todos os demais registros?",
+      )
+    )
+      return;
+    setResetting(true);
+    try {
+      const count = await resetStudioData();
+      setResetMessage(
+        `${count} registros foram excluídos. A conta está limpa.`,
+      );
+    } catch (err) {
+      setResetError(errorMessage(err));
+    } finally {
+      setResetting(false);
+    }
   }
   return (
     <>
@@ -159,6 +192,22 @@ export function SettingsPage({
         {portalError && (
           <p className="notice error" role="alert">
             {portalError}
+          </p>
+        )}
+      </Section>
+      <Section title="Zona de perigo">
+        <p>
+          Apaga permanentemente todos os dados do aplicativo, inclusive
+          registros órfãos que não aparecem mais nos painéis. Sua conta Google e
+          a configuração do projeto Firebase serão mantidas.
+        </p>
+        <Button variant="danger" onClick={resetAccount} disabled={resetting}>
+          {resetting ? "Apagando todos os dados…" : "Resetar conta"}
+        </Button>
+        {resetMessage && <p className="notice success">{resetMessage}</p>}
+        {resetError && (
+          <p className="notice error" role="alert">
+            {resetError}
           </p>
         )}
       </Section>

@@ -12,6 +12,7 @@ import {
   getDoc,
   getDocs,
   collection,
+  deleteDoc,
   query,
   setDoc,
   serverTimestamp,
@@ -706,5 +707,37 @@ describe("isolamento do estúdio e anamnese", () => {
 
     const owner = env.authenticatedContext("owner-uid", ownerToken).firestore();
     await assertSucceeds(getDoc(doc(owner, "publicBookings", "booking-1")));
+  });
+  it("permite que a proprietária apague todo o histórico protegido", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await Promise.all([
+        setDoc(doc(db, "quotes", "q-reset"), { status: "rascunho" }),
+        setDoc(doc(db, "formTemplates", "t-reset"), { version: 1 }),
+        setDoc(doc(db, "anamneseRequests", "a-reset"), {
+          clientId: "c1",
+        }),
+        setDoc(doc(db, "anamneseSubmissions", "a-reset"), {
+          clientId: "c1",
+        }),
+        setDoc(doc(db, "anamneseReviews", "a-reset"), {
+          outcome: "revisada",
+        }),
+        setDoc(doc(db, "quotes", "q-client"), { status: "rascunho" }),
+      ]);
+    });
+    const owner = env.authenticatedContext("owner-uid", ownerToken).firestore();
+    const batch = writeBatch(owner);
+    batch.delete(doc(owner, "quotes", "q-reset"));
+    batch.delete(doc(owner, "formTemplates", "t-reset"));
+    batch.delete(doc(owner, "anamneseRequests", "a-reset"));
+    batch.delete(doc(owner, "anamneseSubmissions", "a-reset"));
+    batch.delete(doc(owner, "anamneseReviews", "a-reset"));
+    await assertSucceeds(batch.commit());
+
+    const client = env
+      .authenticatedContext("a-uid", clientToken("a@gmail.com"))
+      .firestore();
+    await assertFails(deleteDoc(doc(client, "quotes", "q-client")));
   });
 });
