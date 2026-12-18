@@ -301,6 +301,29 @@ export async function deleteClient(client: Client, data: AdminData) {
   await batch.commit();
 }
 
+export async function deleteProject(project: Project, data: AdminData) {
+  const dependencies = [
+    ...data.sessions.filter((item) => item.projectId === project.id),
+    ...data.quotes.filter((item) => item.projectId === project.id),
+    ...data.payments.filter((item) => item.projectId === project.id),
+    ...data.expenses.filter((item) => item.projectId === project.id),
+    ...data.anamneseRequests.filter((item) => item.projectId === project.id),
+    ...data.anamneseSubmissions.filter((item) => item.projectId === project.id),
+  ];
+  if (dependencies.length)
+    throw new Error(
+      "Este projeto possui sessões, valores, orçamentos ou anamneses vinculadas e não pode ser excluído. Altere o status para cancelado para preservar o histórico.",
+    );
+
+  const db = requireDb();
+  const batch = writeBatch(db);
+  batch.delete(doc(db, "projects", project.id));
+  batch.delete(
+    doc(db, "clientPortal", project.clientId, "projects", project.id),
+  );
+  await batch.commit();
+}
+
 export function watchAvailableSlots(
   onChange: (slots: AvailabilitySlot[]) => void,
   onError: (error: Error) => void,

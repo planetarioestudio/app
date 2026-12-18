@@ -8,7 +8,7 @@ import {
   PageTitle,
   Section,
 } from "../components";
-import { createRecord, editRecord } from "../lib/data";
+import { createRecord, deleteProject, editRecord } from "../lib/data";
 import type { AdminData, Project } from "../lib/types";
 import {
   brl,
@@ -278,6 +278,26 @@ export function ProjectDetail({
       setBusy(false);
     }
   }
+  async function removeProject() {
+    const target = project;
+    if (!target) return;
+    if (
+      !window.confirm(
+        `Excluir permanentemente o projeto ${target.name}? Esta ação não pode ser desfeita.`,
+      )
+    )
+      return;
+    setBusy(true);
+    setError("");
+    try {
+      await deleteProject(target, data);
+      location.hash = "#/projetos";
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <>
       <a className="back-link" href="#/projetos">
@@ -288,15 +308,20 @@ export function ProjectDetail({
         title={project.name}
         subtitle={`${project.style || "Tatuagem"} · ${project.bodyArea || "Região não informada"}`}
         action={
-          <Button
-            variant="secondary"
-            onClick={() => {
-              setDraft(project);
-              setEditing(true);
-            }}
-          >
-            Editar projeto
-          </Button>
+          <div className="button-row">
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setDraft(project);
+                setEditing(true);
+              }}
+            >
+              Editar projeto
+            </Button>
+            <Button variant="danger" disabled={busy} onClick={removeProject}>
+              Excluir projeto
+            </Button>
+          </div>
         }
       />
       <div className="stats-grid compact">
