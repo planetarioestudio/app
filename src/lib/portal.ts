@@ -3,6 +3,7 @@ import {
   collection,
   doc,
   getDoc,
+  getDocs,
   onSnapshot,
   query,
   runTransaction,
@@ -296,6 +297,10 @@ export async function createInitialRequest(user: User, clientId: string) {
 
 export async function preparePortal(data: AdminData) {
   const db = requireDb();
+  const accessSnapshot = await getDocs(collection(db, "clientAccess"));
+  const currentAccess = accessSnapshot.docs.map(
+    (item) => ({ id: item.id, ...item.data() }) as ClientAccess,
+  );
   const latest = [...data.formTemplates].sort(
     (a, b) => b.version - a.version,
   )[0];
@@ -330,9 +335,7 @@ export async function preparePortal(data: AdminData) {
   for (const [email, clients] of groups) {
     const indexRef = doc(db, "clientEmailIndex", await emailIndexId(email));
     const clientIds = new Set(clients.map((client) => client.id));
-    const linked = data.clientAccess.filter((item) =>
-      clientIds.has(item.clientId),
-    );
+    const linked = currentAccess.filter((item) => clientIds.has(item.clientId));
     const existingClients = clients.filter(
       (client) => client.source !== "autocadastro",
     );
